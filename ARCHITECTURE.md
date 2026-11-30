@@ -21,7 +21,7 @@ src/
 ├── ldap.c              # LDAP connectivity, user enumeration, permission analysis
 ├── ldap_insights.c     # Subcommand output: status, alerts, correlate, analyze, metrics
 ├── config.c            # Environment-variable configuration
-├── export.c            # CSV/JSON export
+├── export.c            # JSON and RFC 4180 CSV export
 ├── error_handler.c     # Centralized error handling
 └── mock.c              # Offline mock data for --mock mode
 
@@ -34,7 +34,7 @@ include/
 ├── ldap_insights.h     # Subcommand output declarations
 └── mock.h              # Mock data declarations
 
-tests/                  # smoke_test.sh (mock), ldap_smoke_test.sh (live), test_runner
+tests/                  # csv_export_test, smoke_test.sh (mock), ldap_smoke_test.sh (live), test_runner
 scripts/                # demo_mock.sh, simulate_kerberoasting.py
 data/mock/              # Mock fixtures
 ```
@@ -86,7 +86,7 @@ Analysis is **group-membership based**: permission flags derive from matching gr
 
 ### 1.5 Build
 
-`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs both smoke scripts).
+`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV regression test and both smoke scripts).
 
 ---
 
