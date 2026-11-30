@@ -2,16 +2,22 @@ CC = gcc
 CFLAGS = -Wall -Wextra -pedantic -O2 -Isrc -Iinclude -I/usr/include
 LDFLAGS = -lldap -llber -ljson-c
 
-OBJS = src/main.o src/config.o src/ldap.o src/ldap_insights.o src/export.o src/error_handler.o src/mock.o
+OBJS = src/main.o src/config.o src/ldap.o src/ldap_insights.o src/export.o src/error_handler.o src/mock.o src/term_escape.o
+
+.PHONY: all clean test
 
 all: aclguard
 
 aclguard: $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS)
 
-clean:
-	rm -f aclguard test $(OBJS)
+tests/term_escape_test: tests/term_escape_test.c src/term_escape.o
+	$(CC) $(CFLAGS) -o $@ tests/term_escape_test.c src/term_escape.o
 
-test: aclguard
+clean:
+	rm -f aclguard test tests/term_escape_test $(OBJS)
+
+test: aclguard tests/term_escape_test
+	tests/term_escape_test
 	tests/smoke_test.sh
 	tests/ldap_smoke_test.sh
