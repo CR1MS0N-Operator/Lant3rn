@@ -9,6 +9,8 @@ all: aclguard
 aclguard: $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS)
 
+$(OBJS) tests/group_match_test: $(wildcard include/*.h)
+
 tests/group_match_test: tests/group_match_test.c src/ldap.c src/error_handler.o
 	$(CC) $(CFLAGS) -o $@ tests/group_match_test.c src/error_handler.o $(LDFLAGS)
 
