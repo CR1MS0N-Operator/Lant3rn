@@ -4,6 +4,10 @@ All notable changes to Lantern (ACLGuard). Format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+
+- Legacy report and `alerts --recent` text output now escape control characters in directory-derived and external-alert fields (`\x1b` instead of a raw ESC); CSV/JSON exports are unchanged
+
 ### Planned (Lantern — Go rewrite)
 
 - Go implementation: single static binary, stdlib-first, `internal/{collect,graph,analyze,output,config,pipeline}` layout
