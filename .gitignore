@@ -4,6 +4,7 @@ aclguard_strict
 test
 src/*.o
 *.o
+*.d
 
 # IDE
 .vscode/
