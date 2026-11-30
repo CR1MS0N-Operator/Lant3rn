@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <ldap.h>
 
 
@@ -27,6 +28,49 @@ void ADUser_list_free(ADUser *users, int count) {
     }
     free(users);
 }
+#define UAC_WORKSTATION_TRUST_ACCOUNT 0x1000UL
+
+static void append_memberof(ADUser *user, const struct berval *value) {
+    if (!user || !value || !value->bv_val) return;
+
+    user->group_count++;
+    if (!user->memberOf) {
+        user->memberOf = strndup(value->bv_val, value->bv_len);
+        return;
+    }
+
+    size_t old_len = strlen(user->memberOf);
+    size_t add_len = value->bv_len;
+    char *combined = malloc(old_len + add_len + 2);
+    if (!combined) return;
+    memcpy(combined, user->memberOf, old_len);
+    combined[old_len] = ',';
+    memcpy(combined + old_len + 1, value->bv_val, add_len);
+    combined[old_len + add_len + 1] = '\0';
+    free(user->memberOf);
+    user->memberOf = combined;
+}
+
+static int berval_equals_ci(const struct berval *value, const char *text) {
+    if (!value || !value->bv_val || !text) return 0;
+    size_t len = strlen(text);
+    return value->bv_len == len && strncasecmp(value->bv_val, text, len) == 0;
+}
+
+static unsigned long parse_uac(const struct berval *value) {
+    if (!value || !value->bv_val || value->bv_len == 0 || value->bv_len >= 32) return 0;
+    char buf[32];
+    memcpy(buf, value->bv_val, value->bv_len);
+    buf[value->bv_len] = '\0';
+    return strtoul(buf, NULL, 10);
+}
+
+static int username_is_computer_name(const char *username) {
+    if (!username) return 0;
+    size_t len = strlen(username);
+    return len > 1 && username[len - 1] == '$';
+}
+
 // Function to analyze user permissions based on group memberships
 void analyze_user_permissions(ADUser *user) {
     // Initialize all permissions to 0
@@ -148,7 +192,7 @@ void analyze_user_permissions(ADUser *user) {
 ADUser *fetch_real_users(const Config *config, int *count_out) {
     LDAP *ld = NULL;
     LDAPMessage *result = NULL, *entry = NULL;
-    char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", NULL};
+    char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", "servicePrincipalName", "userAccountControl", "objectClass", NULL};
     int rc;
 
     *count_out = 0;
@@ -267,34 +311,36 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
 
         BerElement *ber = NULL;
         char *attr;
-        struct berval **vals;
 
         for (attr = ldap_first_attribute(ld, entry, &ber);
              attr != NULL;
              attr = ldap_next_attribute(ld, entry, ber)) {
 
-            vals = ldap_get_values_len(ld, entry, attr);
+            struct berval **vals = ldap_get_values_len(ld, entry, attr);
             if (vals && vals[0]) {
-                if (strcmp(attr, "cn") == 0) {
+                if (strcasecmp(attr, "cn") == 0) {
                     users[i].cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                } else if (strcmp(attr, "mail") == 0) {
+                } else if (strcasecmp(attr, "mail") == 0) {
                     users[i].mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                } else if (strcmp(attr, "sAMAccountName") == 0 || strcmp(attr, "uid") == 0) {
+                } else if (strcasecmp(attr, "sAMAccountName") == 0 || strcasecmp(attr, "uid") == 0) {
                     // Use sAMAccountName for AD or uid for OpenLDAP
                     if (!users[i].username) {  // Only set if not already set
                         users[i].username = strndup(vals[0]->bv_val, vals[0]->bv_len);
                     }
-                } else if (strcmp(attr, "memberOf") == 0) {
-                    // Handle multiple group memberships
-                    if (!users[i].memberOf) {
-                        users[i].memberOf = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                    } else {
-                        // Append additional groups
-                        size_t temp_sz = strlen(users[i].memberOf) + vals[0]->bv_len + 2;
-                        char *temp = malloc(temp_sz);
-                        snprintf(temp, temp_sz, "%s,%s", users[i].memberOf, vals[0]->bv_val);
-                        free(users[i].memberOf);
-                        users[i].memberOf = temp;
+                } else if (strcasecmp(attr, "memberOf") == 0) {
+                    for (int j = 0; vals[j]; j++) {
+                        append_memberof(&users[i], vals[j]);
+                    }
+                } else if (strcasecmp(attr, "servicePrincipalName") == 0) {
+                    users[i].has_spn = 1;
+                } else if (strcasecmp(attr, "userAccountControl") == 0) {
+                    users[i].user_account_control = parse_uac(vals[0]);
+                } else if (strcasecmp(attr, "objectClass") == 0) {
+                    for (int j = 0; vals[j]; j++) {
+                        if (berval_equals_ci(vals[j], "computer")) {
+                            users[i].is_computer = 1;
+                            break;
+                        }
                     }
                 }
             }
@@ -308,6 +354,11 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
             ber_free(ber, 0);
         }
         
+        if ((users[i].user_account_control & UAC_WORKSTATION_TRUST_ACCOUNT) ||
+            username_is_computer_name(users[i].username)) {
+            users[i].is_computer = 1;
+        }
+
         // Analyze user permissions based on group memberships
         analyze_user_permissions(&users[i]);
     }
