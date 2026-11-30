@@ -108,6 +108,8 @@ unset ACLGUARD_BIND_PW
 
 The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups`), permission flags, a risk score, and ATT&CK identifiers. The CSV export has corresponding columns, but the current writer does **not** quote or escape delimiters. Group DNs commonly contain commas; prefer JSON when field boundaries matter. Do not assume live runs are byte-identical: scan timestamps and timings can vary.
 
+Text (non-`--json`) output escapes control characters in directory-derived and external-alert fields before printing: a value containing an ESC byte appears as the literal text `\x1b`. Backslashes are not escaped, so a value that literally contains `\x1b` looks the same; use `--json` or the exports for exact values, which are written unchanged.
+
 ## Interpret the risk score
 
 The C implementation infers permission flags by matching strings from `memberOf`; it does not read effective ACLs. It splits the concatenated membership DNs on commas, adds weights for matching fragments, and caps the total at 100. Parent OU names can therefore contribute to the score even when the group's name does not match. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
