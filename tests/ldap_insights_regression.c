@@ -1,4 +1,6 @@
+#include "aclguard_ldap.h"
 #include "ldap_insights.h"
+#include <ldap.h>
 #include <json-c/json.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,6 +80,25 @@ static int alert_exists(struct json_object *root, const char *type, const char *
     return 0;
 }
 
+#define MAX_TEST_VALUES 16
+
+static void apply_attr(ADUser *user, const char *attr, const char **values, size_t count) {
+    if (count > MAX_TEST_VALUES) count = MAX_TEST_VALUES;
+    struct berval bvals[MAX_TEST_VALUES] = {0};
+    struct berval *bptrs[MAX_TEST_VALUES + 1] = {0};
+    for (size_t i = 0; i < count; i++) {
+        bvals[i].bv_val = (char *)values[i];
+        bvals[i].bv_len = strlen(values[i]);
+        bptrs[i] = &bvals[i];
+    }
+    ADUser_apply_ldap_attribute(user, attr, bptrs);
+}
+
+static void apply_one(ADUser *user, const char *attr, const char *value) {
+    const char *values[] = {value};
+    apply_attr(user, attr, values, 1);
+}
+
 static int expect_alert(struct json_object *root, const char *type, const char *user, int expected) {
     int actual = alert_exists(root, type, user);
     if (actual != expected) {
@@ -90,29 +111,51 @@ static int expect_alert(struct json_object *root, const char *type, const char *
 int main(void) {
     unsetenv("ACLGUARD_ALERTS_FILE");
 
-    ADUser users[5] = {0};
+    ADUser users[6] = {0};
 
-    users[0].username = "svc-test$";
-    users[0].has_spn = 1;
-    users[0].is_computer = 1;
+    apply_one(&users[0], "sAMAccountName", "svc-test$");
+    const char *computer_classes[] = {"top", "person", "organizationalPerson", "user", "computer"};
+    apply_attr(&users[0], "objectClass", computer_classes, 5);
+    apply_one(&users[0], "servicePrincipalName", "HTTP/svc-test.example.com");
     users[0].risk = 90;
 
-    users[1].username = "backup01";
-    users[1].has_spn = 1;
+    apply_one(&users[1], "sAMAccountName", "backup01");
+    const char *user_classes[] = {"top", "person", "organizationalPerson", "user"};
+    apply_attr(&users[1], "objectClass", user_classes, 4);
+    apply_one(&users[1], "userAccountControl", "512");
+    apply_one(&users[1], "servicePrincipalName", "HTTP/backup01.example.com");
     users[1].risk = 10;
 
-    users[2].username = "svc-no-spn";
+    apply_one(&users[2], "sAMAccountName", "svc-no-spn");
+    apply_attr(&users[2], "objectClass", user_classes, 4);
+    apply_one(&users[2], "userAccountControl", "512");
     users[2].risk = 90;
 
-    users[3].username = "deepgroup";
-    users[3].memberOf = "CN=Users,OU=One,OU=Two,OU=Three,OU=Four,OU=Five,OU=Six,OU=Seven,OU=Eight,DC=example,DC=com";
-    users[3].group_count = 1;
+    apply_one(&users[3], "sAMAccountName", "deepgroup");
+    apply_one(&users[3], "memberOf", "CN=Users,OU=One,OU=Two,OU=Three,OU=Four,OU=Five,OU=Six,OU=Seven,OU=Eight,DC=example,DC=com");
 
-    users[4].username = "manygroups";
-    users[4].memberOf = "CN=One,DC=example,DC=com";
-    users[4].group_count = 10;
+    apply_one(&users[4], "sAMAccountName", "manygroups");
+    const char *groups[] = {
+        "CN=G0,DC=example,DC=com", "CN=G1,DC=example,DC=com",
+        "CN=G2,DC=example,DC=com", "CN=G3,DC=example,DC=com",
+        "CN=G4,DC=example,DC=com", "CN=G5,DC=example,DC=com",
+        "CN=G6,DC=example,DC=com", "CN=G7,DC=example,DC=com",
+        "CN=G8,DC=example,DC=com", "CN=G9,DC=example,DC=com"
+    };
+    apply_attr(&users[4], "memberOf", groups, 10);
 
-    char *output = capture_alerts_json(users, 5);
+    apply_one(&users[5], "sAMAccountName", "oddball$");
+    apply_attr(&users[5], "objectClass", user_classes, 4);
+    apply_one(&users[5], "userAccountControl", "512");
+    apply_one(&users[5], "servicePrincipalName", "HTTP/oddball.example.com");
+
+    if (!users[0].is_computer || users[1].is_computer || users[5].is_computer ||
+        users[3].group_count != 1 || users[4].group_count != 10) {
+        fprintf(stderr, "LDAP attribute parsing regression failed\n");
+        return 1;
+    }
+
+    char *output = capture_alerts_json(users, 6);
     if (!output) {
         fprintf(stderr, "failed to capture alert output\n");
         return 1;
@@ -131,8 +174,12 @@ int main(void) {
     failures += expect_alert(root, "Kerberoasting", "svc-no-spn", 0);
     failures += expect_alert(root, "Unusual LDAP Enumeration", "deepgroup", 0);
     failures += expect_alert(root, "Unusual LDAP Enumeration", "manygroups", 1);
+    failures += expect_alert(root, "Kerberoasting", "oddball$", 1);
 
     json_object_put(root);
+    for (int i = 0; i < 6; i++) {
+        ADUser_free(&users[i]);
+    }
     if (failures) return 1;
 
     printf("LDAP insight regression checks passed\n");

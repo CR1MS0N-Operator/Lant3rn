@@ -65,10 +65,37 @@ static unsigned long parse_uac(const struct berval *value) {
     return strtoul(buf, NULL, 10);
 }
 
-static int username_is_computer_name(const char *username) {
-    if (!username) return 0;
-    size_t len = strlen(username);
-    return len > 1 && username[len - 1] == '$';
+void ADUser_apply_ldap_attribute(ADUser *user, const char *attr, struct berval **vals) {
+    if (!user || !attr || !vals || !vals[0]) return;
+
+    if (strcasecmp(attr, "cn") == 0) {
+        user->cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
+    } else if (strcasecmp(attr, "mail") == 0) {
+        user->mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
+    } else if (strcasecmp(attr, "sAMAccountName") == 0 || strcasecmp(attr, "uid") == 0) {
+        // Use sAMAccountName for AD or uid for OpenLDAP
+        if (!user->username) {
+            user->username = strndup(vals[0]->bv_val, vals[0]->bv_len);
+        }
+    } else if (strcasecmp(attr, "memberOf") == 0) {
+        for (int j = 0; vals[j]; j++) {
+            append_memberof(user, vals[j]);
+        }
+    } else if (strcasecmp(attr, "servicePrincipalName") == 0) {
+        user->has_spn = 1;
+    } else if (strcasecmp(attr, "userAccountControl") == 0) {
+        user->user_account_control = parse_uac(vals[0]);
+        if (user->user_account_control & UAC_WORKSTATION_TRUST_ACCOUNT) {
+            user->is_computer = 1;
+        }
+    } else if (strcasecmp(attr, "objectClass") == 0) {
+        for (int j = 0; vals[j]; j++) {
+            if (berval_equals_ci(vals[j], "computer")) {
+                user->is_computer = 1;
+                break;
+            }
+        }
+    }
 }
 
 // Function to analyze user permissions based on group memberships
@@ -317,33 +344,7 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
              attr = ldap_next_attribute(ld, entry, ber)) {
 
             struct berval **vals = ldap_get_values_len(ld, entry, attr);
-            if (vals && vals[0]) {
-                if (strcasecmp(attr, "cn") == 0) {
-                    users[i].cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                } else if (strcasecmp(attr, "mail") == 0) {
-                    users[i].mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                } else if (strcasecmp(attr, "sAMAccountName") == 0 || strcasecmp(attr, "uid") == 0) {
-                    // Use sAMAccountName for AD or uid for OpenLDAP
-                    if (!users[i].username) {  // Only set if not already set
-                        users[i].username = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                    }
-                } else if (strcasecmp(attr, "memberOf") == 0) {
-                    for (int j = 0; vals[j]; j++) {
-                        append_memberof(&users[i], vals[j]);
-                    }
-                } else if (strcasecmp(attr, "servicePrincipalName") == 0) {
-                    users[i].has_spn = 1;
-                } else if (strcasecmp(attr, "userAccountControl") == 0) {
-                    users[i].user_account_control = parse_uac(vals[0]);
-                } else if (strcasecmp(attr, "objectClass") == 0) {
-                    for (int j = 0; vals[j]; j++) {
-                        if (berval_equals_ci(vals[j], "computer")) {
-                            users[i].is_computer = 1;
-                            break;
-                        }
-                    }
-                }
-            }
+            ADUser_apply_ldap_attribute(&users[i], attr, vals);
             if (vals) {
                 ldap_value_free_len(vals);
             }
@@ -352,11 +353,6 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
 
         if (ber) {
             ber_free(ber, 0);
-        }
-        
-        if ((users[i].user_account_control & UAC_WORKSTATION_TRUST_ACCOUNT) ||
-            username_is_computer_name(users[i].username)) {
-            users[i].is_computer = 1;
         }
 
         // Analyze user permissions based on group memberships

@@ -11,7 +11,7 @@ typedef struct {
     char *memberOf;   // Group memberships (comma-separated)
     int group_count;  // Number of memberOf values returned by LDAP
     int has_spn;      // servicePrincipalName is present
-    int is_computer;  // Computer account evidence from objectClass/UAC/name
+    int is_computer;  // Computer account evidence from objectClass/UAC
     unsigned long user_account_control; // AD userAccountControl flags
     
     // Permission flags (1 = has permission, 0 = no permission)
