@@ -9,9 +9,13 @@ all: aclguard
 aclguard: $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS)
 
-clean:
-	rm -f aclguard test $(OBJS)
+tests/group_match_test: tests/group_match_test.c src/ldap.c src/error_handler.o
+	$(CC) $(CFLAGS) -o $@ tests/group_match_test.c src/error_handler.o $(LDFLAGS)
 
-test: aclguard
+clean:
+	rm -f aclguard test tests/group_match_test $(OBJS)
+
+test: aclguard tests/group_match_test
+	tests/group_match_test
 	tests/smoke_test.sh
 	tests/ldap_smoke_test.sh
