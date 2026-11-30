@@ -11,13 +11,13 @@ aclguard: $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS)
 
 %.o: %.c
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
 
 clean:
 	rm -f aclguard test tests/ldap_insights_regression $(OBJS) $(DEPS)
 
 tests/ldap_insights_regression: tests/ldap_insights_regression.c src/ldap_insights.o src/ldap.o src/error_handler.o
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 test: aclguard tests/ldap_insights_regression
 	./tests/ldap_insights_regression
