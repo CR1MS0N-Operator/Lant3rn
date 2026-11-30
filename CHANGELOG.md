@@ -6,6 +6,7 @@ All notable changes to Lantern (ACLGuard). Format follows [Keep a Changelog](htt
 
 ### Fixed
 
+- LDAP user search now uses the paged results control (RFC 2696) and binds as LDAPv3; size-limit, time-limit and other incomplete searches exit non-zero instead of falling back to a base-scope search that reported an empty, clean audit
 - Legacy report and `alerts --recent` text output now escape control characters in directory-derived and external-alert fields (`\x1b` instead of a raw ESC); CSV/JSON exports are unchanged
 
 ### Planned (Lantern — Go rewrite)
