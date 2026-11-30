@@ -10,7 +10,10 @@ struct berval;
 int ADUser_collect_groups(ADUser *user, struct berval **vals);
 
 // Parse an Active Directory ranged memberOf attribute description
-int ldap_parse_memberof_range(const char *attr, long *next_low, int *has_more);
+int ldap_parse_memberof_range(const char *attr, long *range_low, long *next_low, int *has_more);
+
+// Parse a ranged memberOf continuation and reject a gap before the expected offset
+int ldap_parse_memberof_continuation(const char *attr, long expected_low, long *next_low, int *has_more);
 
 // Fetch users from LDAP
 ADUser *fetch_real_users(const Config *config, int *count_out);

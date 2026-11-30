@@ -56,20 +56,34 @@ static void assert_matching_dn_fragments_retain_weights(void) {
 }
 
 static void assert_memberof_range_parsing(void) {
+    long range_low = -1;
     long next_low = -1;
     int has_more = -1;
 
-    assert(ldap_parse_memberof_range("memberOf;range=0-1499", &next_low, &has_more) == 1);
+    assert(ldap_parse_memberof_range("memberOf;range=0-1499", &range_low, &next_low, &has_more) == 1);
+    assert(range_low == 0);
     assert(next_low == 1500);
     assert(has_more == 1);
 
+    range_low = -1;
     next_low = -1;
     has_more = -1;
-    assert(ldap_parse_memberof_range("memberof;range=1500-*", &next_low, &has_more) == 1);
+    assert(ldap_parse_memberof_range("memberof;range=1500-*", &range_low, &next_low, &has_more) == 1);
+    assert(range_low == 1500);
+    assert(next_low == -1);
     assert(has_more == 0);
 
-    assert(ldap_parse_memberof_range("memberOf", &next_low, &has_more) == 0);
-    assert(ldap_parse_memberof_range("primaryGroupID", &next_low, &has_more) == 0);
+    assert(ldap_parse_memberof_range("memberOf", &range_low, &next_low, &has_more) == 0);
+    assert(ldap_parse_memberof_range("primaryGroupID", &range_low, &next_low, &has_more) == 0);
+
+    next_low = -1;
+    has_more = -1;
+    assert(ldap_parse_memberof_continuation("memberOf;range=1500-*", 1500, &next_low, &has_more) == 1);
+    assert(has_more == 0);
+    assert(ldap_parse_memberof_continuation("memberOf;range=1500-*", 1499, &next_low, &has_more) == -1);
+    assert(ldap_parse_memberof_continuation("memberOf;range=1500-2999", 1500, &next_low, &has_more) == 1);
+    assert(next_low == 3000);
+    assert(has_more == 1);
 }
 
 int main(void) {

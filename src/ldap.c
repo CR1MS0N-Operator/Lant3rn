@@ -247,7 +247,7 @@ void analyze_user_permissions(ADUser *user) {
     }
 }
 
-int ldap_parse_memberof_range(const char *attr, long *next_low, int *has_more) {
+int ldap_parse_memberof_range(const char *attr, long *range_low, long *next_low, int *has_more) {
     static const char prefix[] = "memberOf;range=";
     size_t prefix_len = sizeof(prefix) - 1;
     if (strncasecmp(attr, prefix, prefix_len) != 0) return 0;
@@ -259,6 +259,8 @@ int ldap_parse_memberof_range(const char *attr, long *next_low, int *has_more) {
 
     const char *high_text = end + 1;
     if (high_text[0] == '*' && high_text[1] == '\0') {
+        *range_low = low;
+        *next_low = -1;
         *has_more = 0;
         return 1;
     }
@@ -266,9 +268,17 @@ int ldap_parse_memberof_range(const char *attr, long *next_low, int *has_more) {
     long high = strtol(high_text, &end, 10);
     if (end == high_text || *end != '\0' || high < low || high == LONG_MAX) return -1;
 
+    *range_low = low;
     *next_low = high + 1;
     *has_more = 1;
     return 1;
+}
+
+int ldap_parse_memberof_continuation(const char *attr, long expected_low, long *next_low, int *has_more) {
+    long range_low = -1;
+    int parsed = ldap_parse_memberof_range(attr, &range_low, next_low, has_more);
+    if (parsed != 1) return parsed;
+    return range_low == expected_low ? 1 : -1;
 }
 
 static int collect_memberof_values(ADUser *user, struct berval **vals) {
@@ -307,6 +317,7 @@ static int fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_l
         int found_range = 0;
         int complete = 0;
         int collect_failed = 0;
+        int range_start_invalid = 0;
         long following_low = -1;
 
         if (range_entry) {
@@ -316,13 +327,16 @@ static int fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_l
                  attr = ldap_next_attribute(ld, range_entry, ber)) {
                 long candidate_low = -1;
                 int more = 0;
-                if (ldap_parse_memberof_range(attr, &candidate_low, &more) == 1) {
+                int continuation = ldap_parse_memberof_continuation(attr, next_low, &candidate_low, &more);
+                if (continuation == 1) {
                     struct berval **vals = ldap_get_values_len(ld, range_entry, attr);
                     if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
                     if (vals) ldap_value_free_len(vals);
                     found_range = 1;
                     complete = !more;
                     following_low = candidate_low;
+                } else if (continuation == -1) {
+                    range_start_invalid = 1;
                 }
                 ldap_memfree(attr);
             }
@@ -331,6 +345,10 @@ static int fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_l
         ldap_msgfree(range_result);
 
         if (collect_failed) return -1;
+        if (range_start_invalid) {
+            log_error("LDAP ranged memberOf response did not start at the requested offset.");
+            return -1;
+        }
         if (complete) return 0;
         if (!found_range) {
             log_error("LDAP ranged memberOf search returned no range values.");
@@ -360,6 +378,7 @@ static int parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
     char *attr;
     int memberof_has_more = 0;
     int collect_failed = 0;
+    int memberof_range_invalid = 0;
     long memberof_next_low = -1;
 
     for (attr = ldap_first_attribute(ld, entry, &ber);
@@ -367,6 +386,9 @@ static int parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
          attr = ldap_next_attribute(ld, entry, ber)) {
 
         struct berval **vals = ldap_get_values_len(ld, entry, attr);
+        int memberof_continuation = ldap_parse_memberof_continuation(attr, 0, &memberof_next_low, &memberof_has_more);
+        if (memberof_continuation == -1) memberof_range_invalid = 1;
+
         if (vals && vals[0]) {
             if (strcasecmp(attr, "cn") == 0) {
                 user->cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
@@ -379,7 +401,7 @@ static int parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
                 }
             } else if (strcasecmp(attr, "memberOf") == 0) {
                 if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
-            } else if (ldap_parse_memberof_range(attr, &memberof_next_low, &memberof_has_more) == 1) {
+            } else if (memberof_continuation == 1) {
                 if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
             } else if (strcasecmp(attr, "primaryGroupID") == 0) {
                 char rid_buf[32];
@@ -405,6 +427,10 @@ static int parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
     }
 
     if (collect_failed) return -1;
+    if (memberof_range_invalid) {
+        log_error("LDAP initial ranged memberOf response did not start at zero.");
+        return -1;
+    }
 
     if (memberof_has_more) {
         if (!user->dn) {
