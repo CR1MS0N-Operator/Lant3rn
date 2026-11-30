@@ -7,6 +7,10 @@
 #include <strings.h>
 #include <ldap.h>
 
+#ifndef ACLGUARD_LDAP_PAGE_SIZE
+#define ACLGUARD_LDAP_PAGE_SIZE 500
+#endif
+
 
 void ADUser_free(ADUser *user) {
     if (!user) return;
@@ -334,9 +338,97 @@ static void fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_
     log_error("LDAP ranged memberOf retrieval exceeded the safety limit.");
 }
 
+static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
+    user->primaryGroupID = -1;
+
+    char *dn = ldap_get_dn(ld, entry);
+    if (dn) {
+        user->dn = strdup(dn);
+        ldap_memfree(dn);
+    }
+
+    BerElement *ber = NULL;
+    char *attr;
+    int memberof_has_more = 0;
+    long memberof_next_low = -1;
+
+    for (attr = ldap_first_attribute(ld, entry, &ber);
+         attr != NULL;
+         attr = ldap_next_attribute(ld, entry, ber)) {
+
+        struct berval **vals = ldap_get_values_len(ld, entry, attr);
+        if (vals && vals[0]) {
+            if (strcasecmp(attr, "cn") == 0) {
+                user->cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
+            } else if (strcasecmp(attr, "mail") == 0) {
+                user->mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
+            } else if (strcasecmp(attr, "sAMAccountName") == 0 || strcasecmp(attr, "uid") == 0) {
+                // Use sAMAccountName for AD or uid for OpenLDAP
+                if (!user->username) {  // Only set if not already set
+                    user->username = strndup(vals[0]->bv_val, vals[0]->bv_len);
+                }
+            } else if (strcasecmp(attr, "memberOf") == 0) {
+                collect_memberof_values(user, vals);
+            } else if (ldap_parse_memberof_range(attr, &memberof_next_low, &memberof_has_more) == 1) {
+                collect_memberof_values(user, vals);
+            } else if (strcasecmp(attr, "primaryGroupID") == 0) {
+                char rid_buf[32];
+                if (vals[0]->bv_len < sizeof(rid_buf)) {
+                    memcpy(rid_buf, vals[0]->bv_val, vals[0]->bv_len);
+                    rid_buf[vals[0]->bv_len] = '\0';
+                    char *end = NULL;
+                    long rid = strtol(rid_buf, &end, 10);
+                    if (end != rid_buf && *end == '\0' && rid >= 0 && rid <= INT_MAX) {
+                        user->primaryGroupID = (int)rid;
+                    }
+                }
+            }
+        }
+        if (vals) {
+            ldap_value_free_len(vals);
+        }
+        ldap_memfree(attr);
+    }
+
+    if (ber) {
+        ber_free(ber, 0);
+    }
+
+    if (memberof_has_more && user->dn) {
+        fetch_remaining_memberof_ranges(ld, user->dn, memberof_next_low, user);
+    }
+
+    // Analyze user permissions based on group memberships
+    analyze_user_permissions(user);
+}
+
+static int append_page_entries(LDAP *ld, LDAPMessage *result,
+                               ADUser **users, int *count, int *cap) {
+    LDAPMessage *entry;
+
+    for (entry = ldap_first_entry(ld, result);
+         entry != NULL;
+         entry = ldap_next_entry(ld, entry)) {
+        if (*count == *cap) {
+            int new_cap = *cap ? *cap * 2 : ACLGUARD_LDAP_PAGE_SIZE;
+            ADUser *grown = realloc(*users, (size_t)new_cap * sizeof(ADUser));
+            if (!grown) {
+                log_error("Memory allocation failed for ADUser list.");
+                return -1;
+            }
+            memset(grown + *cap, 0, (size_t)(new_cap - *cap) * sizeof(ADUser));
+            *users = grown;
+            *cap = new_cap;
+        }
+        parse_user_entry(ld, entry, &(*users)[*count]);
+        (*count)++;
+    }
+    return 0;
+}
+
 ADUser *fetch_real_users(const Config *config, int *count_out) {
     LDAP *ld = NULL;
-    LDAPMessage *result = NULL, *entry = NULL;
+    LDAPMessage *result = NULL;
     char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", "primaryGroupID", NULL};
     int rc;
 
@@ -354,6 +446,24 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
     rc = ldap_initialize(&ld, config->ldap_uri);
     if (rc != LDAP_SUCCESS) {
         log_error("LDAP initialization failed: %s", ldap_err2string(rc));
+        return NULL;
+    }
+
+    // Paged results is an LDAPv3 control; libldap refuses controls on v2.
+    int version = LDAP_VERSION3;
+    rc = ldap_set_option(ld, LDAP_OPT_PROTOCOL_VERSION, &version);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP protocol version setup failed: %s", ldap_err2string(rc));
+        ldap_unbind_ext_s(ld, NULL, NULL);
+        return NULL;
+    }
+
+    // libldap merges chased referral results into one response and drops the
+    // paging cookie, which would end the loop after the first page.
+    rc = ldap_set_option(ld, LDAP_OPT_REFERRALS, LDAP_OPT_OFF);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP referral setup failed: %s", ldap_err2string(rc));
+        ldap_unbind_ext_s(ld, NULL, NULL);
         return NULL;
     }
 
@@ -376,144 +486,115 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         return NULL;
     }
 
-    // 4. Perform search - try multiple approaches for compatibility
-    // First try: Search for users with person objectClass (OpenLDAP)
-    rc = ldap_search_ext_s(ld,
-                           config->base_dn,
-                           LDAP_SCOPE_SUBTREE,
-                           "(objectClass=person)",
-                           attrs,
-                           0,
-                           NULL,
-                           NULL,
-                           NULL,
-                           LDAP_NO_LIMIT,
-                           &result);
-    
-    if (rc != LDAP_SUCCESS) {
-        // Fallback 1: Retry same base DN with user objectClass (AD-style)
+    // 4. Paged subtree search (RFC 2696). Any non-success result, including
+    // size/time limits, is fatal: a partial directory must never be reported
+    // as a clean audit.
+    ADUser *users = NULL;
+    int num_entries = 0;
+    int cap = 0;
+    int skipped_refs = 0;
+    struct berval *cookie = NULL;
+
+    do {
+        LDAPControl *page_ctrl = NULL;
+        LDAPControl *server_ctrls[2] = {NULL, NULL};
+        LDAPControl **resp_ctrls = NULL;
+        int result_code = LDAP_SUCCESS;
+
+        rc = ldap_create_page_control(ld, ACLGUARD_LDAP_PAGE_SIZE, cookie, 0, &page_ctrl);
+        if (rc != LDAP_SUCCESS) {
+            log_error("LDAP paged results control failed: %s", ldap_err2string(rc));
+            goto fail;
+        }
+        server_ctrls[0] = page_ctrl;
+
+        result = NULL;
         rc = ldap_search_ext_s(ld,
                                config->base_dn,
                                LDAP_SCOPE_SUBTREE,
-                               "(objectClass=user)",
+                               "(objectClass=person)",
                                attrs,
                                0,
-                               NULL,
+                               server_ctrls,
                                NULL,
                                NULL,
                                LDAP_NO_LIMIT,
                                &result);
-        
+        ldap_control_free(page_ctrl);
         if (rc != LDAP_SUCCESS) {
-            // Fallback 2: Try base DN with BASE scope
-            rc = ldap_search_ext_s(ld,
-                                   config->base_dn,
-                                   LDAP_SCOPE_BASE,
-                                   "(objectClass=*)",
-                                   attrs,
-                                   0,
-                                   NULL,
-                                   NULL,
-                                   NULL,
-                                   LDAP_NO_LIMIT,
-                                   &result);
-            
-            if (rc != LDAP_SUCCESS) {
-                log_error("LDAP search failed: %s", ldap_err2string(rc));
-                ldap_unbind_ext_s(ld, NULL, NULL);
-                return NULL;
+            log_error("LDAP search failed: %s", ldap_err2string(rc));
+            if (rc == LDAP_SIZELIMIT_EXCEEDED || rc == LDAP_TIMELIMIT_EXCEEDED ||
+                rc == LDAP_ADMINLIMIT_EXCEEDED || rc == LDAP_TIMEOUT) {
+                log_error("Directory results are incomplete; refusing to report a partial audit.");
             }
-        }
-    }
-
-    // 5. Count results
-    int num_entries = ldap_count_entries(ld, result);
-    if (num_entries <= 0) {
-        ldap_msgfree(result);
-        ldap_unbind_ext_s(ld, NULL, NULL);
-        return NULL;
-    }
-
-    ADUser *users = calloc(num_entries, sizeof(ADUser));
-    if (!users) {
-        log_error("Memory allocation failed for ADUser list.");
-        ldap_msgfree(result);
-        ldap_unbind_ext_s(ld, NULL, NULL);
-        return NULL;
-    }
-
-    // 6. Extract CN and mail attributes
-    int i = 0;
-    for (entry = ldap_first_entry(ld, result);
-         entry != NULL && i < num_entries;
-         entry = ldap_next_entry(ld, entry), i++) {
-
-        users[i].primaryGroupID = -1;
-
-        char *dn = ldap_get_dn(ld, entry);
-        if (dn) {
-            users[i].dn = strdup(dn);
-            ldap_memfree(dn);
+            goto fail;
         }
 
-        BerElement *ber = NULL;
-        char *attr;
-        int memberof_has_more = 0;
-        long memberof_next_low = -1;
+        rc = ldap_parse_result(ld, result, &result_code, NULL, NULL, NULL, &resp_ctrls, 0);
+        if (rc != LDAP_SUCCESS || result_code != LDAP_SUCCESS) {
+            log_error("LDAP search result invalid: %s",
+                      ldap_err2string(rc != LDAP_SUCCESS ? rc : result_code));
+            ldap_controls_free(resp_ctrls);
+            goto fail;
+        }
 
-        for (attr = ldap_first_attribute(ld, entry, &ber);
-             attr != NULL;
-             attr = ldap_next_attribute(ld, entry, ber)) {
+        int refs = ldap_count_references(ld, result);
+        if (refs > 0) skipped_refs += refs;
 
-            struct berval **vals = ldap_get_values_len(ld, entry, attr);
-            if (vals && vals[0]) {
-                if (strcasecmp(attr, "cn") == 0) {
-                    users[i].cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                } else if (strcasecmp(attr, "mail") == 0) {
-                    users[i].mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                } else if (strcasecmp(attr, "sAMAccountName") == 0 || strcasecmp(attr, "uid") == 0) {
-                    // Use sAMAccountName for AD or uid for OpenLDAP
-                    if (!users[i].username) {  // Only set if not already set
-                        users[i].username = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                    }
-                } else if (strcasecmp(attr, "memberOf") == 0) {
-                    collect_memberof_values(&users[i], vals);
-                } else if (ldap_parse_memberof_range(attr, &memberof_next_low, &memberof_has_more) == 1) {
-                    collect_memberof_values(&users[i], vals);
-                } else if (strcasecmp(attr, "primaryGroupID") == 0) {
-                    char rid_buf[32];
-                    if (vals[0]->bv_len < sizeof(rid_buf)) {
-                        memcpy(rid_buf, vals[0]->bv_val, vals[0]->bv_len);
-                        rid_buf[vals[0]->bv_len] = '\0';
-                        char *end = NULL;
-                        long rid = strtol(rid_buf, &end, 10);
-                        if (end != rid_buf && *end == '\0' && rid >= 0 && rid <= INT_MAX) {
-                            users[i].primaryGroupID = (int)rid;
-                        }
-                    }
+        if (append_page_entries(ld, result, &users, &num_entries, &cap) != 0) {
+            ldap_controls_free(resp_ctrls);
+            goto fail;
+        }
+
+        ber_bvfree(cookie);
+        cookie = NULL;
+        LDAPControl *page_resp = ldap_control_find(LDAP_CONTROL_PAGEDRESULTS, resp_ctrls, NULL);
+        if (page_resp) {
+            ber_int_t estimate = 0;
+            struct berval next = {0, NULL};
+            rc = ldap_parse_pageresponse_control(ld, page_resp, &estimate, &next);
+            if (rc != LDAP_SUCCESS) {
+                log_error("LDAP paged results response invalid: %s", ldap_err2string(rc));
+                ldap_controls_free(resp_ctrls);
+                goto fail;
+            }
+            if (next.bv_len > 0) {
+                cookie = ber_bvdup(&next);
+                if (!cookie) {
+                    log_error("Memory allocation failed for LDAP page cookie.");
+                    ber_memfree(next.bv_val);
+                    ldap_controls_free(resp_ctrls);
+                    goto fail;
                 }
             }
-            if (vals) {
-                ldap_value_free_len(vals);
-            }
-            ldap_memfree(attr);
+            ber_memfree(next.bv_val);
         }
+        ldap_controls_free(resp_ctrls);
+        ldap_msgfree(result);
+        result = NULL;
+    } while (cookie != NULL);
 
-        if (ber) {
-            ber_free(ber, 0);
-        }
+    ldap_unbind_ext_s(ld, NULL, NULL);
 
-        if (memberof_has_more && users[i].dn) {
-            fetch_remaining_memberof_ranges(ld, users[i].dn, memberof_next_low, &users[i]);
-        }
-
-        // Analyze user permissions based on group memberships
-        analyze_user_permissions(&users[i]);
+    if (skipped_refs > 0) {
+        fprintf(stderr,
+                "warning: %d LDAP search reference(s) to other naming contexts were not followed.\n",
+                skipped_refs);
     }
 
-    ldap_msgfree(result);
-    ldap_unbind_ext_s(ld, NULL, NULL);
+    if (num_entries == 0) {
+        log_error("LDAP search returned no user entries.");
+        free(users);
+        return NULL;
+    }
 
     *count_out = num_entries;
     return users;
+
+fail:
+    ber_bvfree(cookie);
+    ldap_msgfree(result);
+    ldap_unbind_ext_s(ld, NULL, NULL);
+    ADUser_list_free(users, num_entries);
+    return NULL;
 }
