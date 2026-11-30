@@ -64,6 +64,8 @@ unset ACLGUARD_BIND_PW
 
 Omit `--mock` to query LDAP. Treat live output as sensitive directory intelligence; redact usernames, DNs, and domain names before publication.
 
+Live runs page through `(objectClass=person)` under the base DN with the LDAPv3 paged results control, requesting 500 entries per page (the server may return fewer). If the server rejects the search or stops it early (size limit, time limit, administrative limit), the CLI prints an error and exits `1` instead of reporting a partial audit. When Active Directory ranges a large `memberOf` attribute, ACLGuard follows the remaining ranges; failure to complete that retrieval also exits `1`. Search references to other naming contexts are not followed; the CLI prints a warning with their count.
+
 ## CLI reference
 
 ```text
@@ -106,11 +108,11 @@ export ACLGUARD_BIND_PW
 unset ACLGUARD_BIND_PW
 ```
 
-The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups`), permission flags, a risk score, and ATT&CK identifiers. The CSV export has corresponding columns and quotes text fields as RFC 4180 describes, so embedded commas, quotes, and line breaks stay inside their cells. Values that could be interpreted as spreadsheet formulas are prefixed with a single quote; plain CSV readers retain that protective apostrophe as part of the value, so prefer JSON for exact automation input. Do not assume live runs are byte-identical: scan timestamps and timings can vary.
+The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups` as an array of DNs, `primaryGroupID`), permission flags, a risk score, and ATT&CK identifiers. The CSV export has corresponding columns, joins group DNs with semicolons, and quotes text fields as RFC 4180 describes, so embedded commas, quotes, and line breaks stay inside their cells. Values that could be interpreted as spreadsheet formulas are prefixed with a single quote; plain CSV readers retain that protective apostrophe as part of the value, so prefer JSON for exact automation input. Do not assume live runs are byte-identical: scan timestamps and timings can vary.
 
 ## Interpret the risk score
 
-The C implementation infers permission flags by matching strings from `memberOf`; it does not read effective ACLs. It splits the concatenated membership DNs on commas, adds weights for matching fragments, and caps the total at 100. Parent OU names can therefore contribute to the score even when the group's name does not match. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
+The C implementation infers permission flags by matching strings from each collected `memberOf` DN and by mapping well-known privileged `primaryGroupID` RIDs; it does not read effective ACLs. It adds weights for matching fragments and caps the total at 100. Parent OU names can therefore contribute to the score even when the group's name does not match. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
 
 | Signal | Weight per matching DN fragment | Current ATT&CK mapping |
 | --- | --- | --- |
@@ -130,6 +132,6 @@ These are the tool's existing mappings, not confirmation of exploitability. Dire
 make test
 ```
 
-This runs the CSV export regression test, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
+This runs the CSV export and `memberOf` regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
 
 For development conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md). For future graph and integration work, see [ARCHITECTURE.md](../ARCHITECTURE.md) and [integration targets](INTEGRATIONS.md).

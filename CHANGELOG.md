@@ -4,6 +4,11 @@ All notable changes to Lantern (ACLGuard). Format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+
+- LDAP user search now uses the paged results control (RFC 2696) and binds as LDAPv3; size-limit, time-limit and other incomplete searches exit non-zero instead of falling back to a base-scope search that reported an empty, clean audit
+- LDAP permission analysis now evaluates every `memberOf` value, well-known privileged `primaryGroupID` RIDs, and ranged `memberOf` retrieval; incomplete membership collection fails closed instead of reporting a partial audit
+
 ### Planned (Lantern — Go rewrite)
 
 - Go implementation: single static binary, stdlib-first, `internal/{collect,graph,analyze,output,config,pipeline}` layout

@@ -34,7 +34,7 @@ include/
 ├── ldap_insights.h     # Subcommand output declarations
 └── mock.h              # Mock data declarations
 
-tests/                  # csv_export_test, smoke_test.sh (mock), ldap_smoke_test.sh (live), test_runner
+tests/                  # csv_export_test, test_memberof, smoke_test.sh (mock), ldap_smoke_test.sh (live), test_runner
 scripts/                # demo_mock.sh, simulate_kerberoasting.py
 data/mock/              # Mock fixtures
 ```
@@ -61,7 +61,9 @@ typedef struct {
     char *cn;         // Common Name
     char *dn;         // Distinguished Name
     char *mail;       // Email
-    char *memberOf;   // Group memberships (comma-separated DNs)
+    char **memberOf;  // Group membership DNs
+    int memberOfCount;
+    int primaryGroupID;  // AD primary group RID, -1 when unknown
 
     struct {
         int isAdmin;           // Domain/Enterprise Admin membership
@@ -82,11 +84,11 @@ typedef struct {
 
 ### 1.4 Analysis model
 
-Analysis is **group-membership based**: permission flags derive from matching group names against known high-risk groups, then a weighted risk score is computed (admin +40, write secrets +35, delegation +30, password reset +25, read secrets +20, ACL modify +20, service account +15; capped at 100). No raw DACL/ACE parsing. Direct memberships only — no transitive resolution.
+Analysis is **group-membership based**: permission flags derive from matching every collected `memberOf` DN against known high-risk groups and from mapping well-known privileged `primaryGroupID` RIDs, then a weighted risk score is computed (admin +40, write secrets +35, delegation +30, password reset +25, read secrets +20, ACL modify +20, service account +15; capped at 100). No raw DACL/ACE parsing. Direct memberships only — no transitive resolution.
 
 ### 1.5 Build
 
-`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV regression test and both smoke scripts).
+`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV and `memberOf` regression tests plus both smoke scripts).
 
 ---
 

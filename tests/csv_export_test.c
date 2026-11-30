@@ -37,12 +37,18 @@ static char *read_file(const char *path) {
 int main(void) {
     char path[] = "/tmp/lant3rn_csv_export_test_XXXXXX";
     int fd = mkstemp(path);
+    char *groups[] = {
+        "CN=Domain Admins,OU=Groups,DC=example,DC=com",
+        "CN=Evil \"Quoted\"\nGroup,DC=example,DC=com",
+    };
     ADUser user = {
         .username = "  +operator",
         .cn = "=1+1",
         .dn = "CN=operator,DC=example,DC=com",
         .mail = "@attacker.example",
-        .memberOf = "CN=Domain Admins,OU=Groups,DC=example,DC=com\nCN=Evil \"Quoted\" Group,DC=example,DC=com",
+        .memberOf = groups,
+        .memberOfCount = 2,
+        .primaryGroupID = -1,
         .perms = {
             .isAdmin = 1,
             .canResetPasswords = 0,
@@ -58,7 +64,7 @@ int main(void) {
     };
     const char *expected =
         "Username,CN,Email,Groups,IsAdmin,CanResetPass,CanModifyACL,CanDelegate,HasServiceAcct,CanReadSecrets,CanWriteSecrets,Risk,MITRE_Attack_ID,MITRE_Attack_Name\n"
-        "\"'  +operator\",\"'=1+1\",\"'@attacker.example\",\"CN=Domain Admins,OU=Groups,DC=example,DC=com\nCN=Evil \"\"Quoted\"\" Group,DC=example,DC=com\",1,0,1,0,1,0,1,87,\"T1078.002\",\"Valid Accounts\"\n";
+        "\"'  +operator\",\"'=1+1\",\"'@attacker.example\",\"CN=Domain Admins,OU=Groups,DC=example,DC=com;CN=Evil \"\"Quoted\"\"\nGroup,DC=example,DC=com\",1,0,1,0,1,0,1,87,\"T1078.002\",\"Valid Accounts\"\n";
     char *actual;
     int failed = 0;
 
