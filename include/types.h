@@ -8,7 +8,9 @@ typedef struct {
     char *cn;         // Common Name
     char *dn;         // Distinguished Name
     char *mail;       // Email address
-    char *memberOf;   // Group memberships (comma-separated)
+    char **memberOf;  // Group membership DNs
+    int memberOfCount;
+    int primaryGroupID;  // Active Directory primary group RID, -1 when unknown
     
     // Permission flags (1 = has permission, 0 = no permission)
     struct {
@@ -26,6 +28,12 @@ typedef struct {
     char *mitre_attack;    // Primary MITRE ATT&CK technique ID
     char *mitre_name;      // Human-readable MITRE technique name
 } ADUser;
+
+// Analyze permissions from collected group memberships and primaryGroupID
+void analyze_user_permissions(ADUser *user);
+
+// Join group DNs for human-readable or CSV output; caller frees the result
+char *ADUser_memberOf_join(const ADUser *user, const char *delimiter);
 
 // Free a single ADUser's dynamically allocated fields
 void ADUser_free(ADUser *user);

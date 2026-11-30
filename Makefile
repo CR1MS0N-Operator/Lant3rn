@@ -10,8 +10,12 @@ aclguard: $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS)
 
 clean:
-	rm -f aclguard test $(OBJS)
+	rm -f aclguard test tests/test_memberof tests/test_memberof.o $(OBJS)
 
-test: aclguard
+tests/test_memberof: tests/test_memberof.o src/ldap.o src/error_handler.o
+	$(CC) -o $@ $^ $(LDFLAGS)
+
+test: aclguard tests/test_memberof
+	./tests/test_memberof
 	tests/smoke_test.sh
 	tests/ldap_smoke_test.sh
