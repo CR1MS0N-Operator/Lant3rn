@@ -1,18 +1,26 @@
 #include <assert.h>
 #include <stdio.h>
-#include "types.h"
+#include <string.h>
+#include <ldap.h>
+#include "aclguard_ldap.h"
 
-static void assert_admin_in_any_memberof_order(char **groups, int count) {
+static void assert_admin_in_any_memberof_order(char **groups) {
+    struct berval first = {strlen(groups[0]), groups[0]};
+    struct berval second = {strlen(groups[1]), groups[1]};
+    struct berval *vals[] = {&first, &second, NULL};
     ADUser user = {0};
-    user.memberOf = groups;
-    user.memberOfCount = count;
     user.primaryGroupID = -1;
+
+    assert(ADUser_collect_groups(&user, vals) == 0);
+    assert(user.memberOfCount == 2);
 
     analyze_user_permissions(&user);
 
     assert(user.perms.isAdmin == 1);
     assert(user.perms.isPrivileged == 1);
     assert(user.risk >= 40);
+
+    ADUser_free(&user);
 }
 
 int main(void) {
@@ -25,8 +33,8 @@ int main(void) {
         "CN=Ordinary Users,OU=Groups,DC=example,DC=com"
     };
 
-    assert_admin_in_any_memberof_order(ordinary_first, 2);
-    assert_admin_in_any_memberof_order(admin_first, 2);
+    assert_admin_in_any_memberof_order(ordinary_first);
+    assert_admin_in_any_memberof_order(admin_first);
 
     ADUser primary_admin = {0};
     primary_admin.primaryGroupID = 512;

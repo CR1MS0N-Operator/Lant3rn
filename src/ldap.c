@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <ldap.h>
 
 
@@ -56,6 +57,14 @@ static int ADUser_add_group(ADUser *user, const struct berval *value) {
     if (!group) return -1;
 
     user->memberOf[user->memberOfCount++] = group;
+    return 0;
+}
+
+int ADUser_collect_groups(ADUser *user, struct berval **vals) {
+    if (!vals) return 0;
+    for (int i = 0; vals[i]; i++) {
+        if (ADUser_add_group(user, vals[i]) != 0) return -1;
+    }
     return 0;
 }
 
@@ -341,23 +350,20 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
 
             struct berval **vals = ldap_get_values_len(ld, entry, attr);
             if (vals && vals[0]) {
-                if (strcmp(attr, "cn") == 0) {
+                if (strcasecmp(attr, "cn") == 0) {
                     users[i].cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                } else if (strcmp(attr, "mail") == 0) {
+                } else if (strcasecmp(attr, "mail") == 0) {
                     users[i].mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                } else if (strcmp(attr, "sAMAccountName") == 0 || strcmp(attr, "uid") == 0) {
+                } else if (strcasecmp(attr, "sAMAccountName") == 0 || strcasecmp(attr, "uid") == 0) {
                     // Use sAMAccountName for AD or uid for OpenLDAP
                     if (!users[i].username) {  // Only set if not already set
                         users[i].username = strndup(vals[0]->bv_val, vals[0]->bv_len);
                     }
-                } else if (strcmp(attr, "memberOf") == 0) {
-                    for (int j = 0; vals[j]; j++) {
-                        if (ADUser_add_group(&users[i], vals[j]) != 0) {
-                            log_error("Memory allocation failed for group membership.");
-                            break;
-                        }
+                } else if (strcasecmp(attr, "memberOf") == 0) {
+                    if (ADUser_collect_groups(&users[i], vals) != 0) {
+                        log_error("Memory allocation failed for group membership.");
                     }
-                } else if (strcmp(attr, "primaryGroupID") == 0) {
+                } else if (strcasecmp(attr, "primaryGroupID") == 0) {
                     char rid_buf[32];
                     if (vals[0]->bv_len < sizeof(rid_buf)) {
                         memcpy(rid_buf, vals[0]->bv_val, vals[0]->bv_len);
