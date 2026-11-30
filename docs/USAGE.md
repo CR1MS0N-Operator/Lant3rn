@@ -108,6 +108,8 @@ unset ACLGUARD_BIND_PW
 
 The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups`), permission flags, a risk score, and ATT&CK identifiers. The CSV export has corresponding columns, but the current writer does **not** quote or escape delimiters. Group DNs commonly contain commas; prefer JSON when field boundaries matter. Do not assume live runs are byte-identical: scan timestamps and timings can vary.
 
+Live LDAP alerts use directory evidence rather than account-name guesses: Kerberoasting alerts require a non-computer account with `servicePrincipalName`, and the enumeration detector counts `memberOf` values rather than commas inside group DNs.
+
 ## Interpret the risk score
 
 The C implementation infers permission flags by matching strings from `memberOf`; it does not read effective ACLs. It splits the concatenated membership DNs on commas, adds weights for matching fragments, and caps the total at 100. Parent OU names can therefore contribute to the score even when the group's name does not match. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
