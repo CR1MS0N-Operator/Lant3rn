@@ -77,7 +77,7 @@ README_v1.0.md  archived v1.0 snapshot — historical, do not treat as current
 
 - Version/codename truth: `include/config.h` (`ACLGUARD_VERSION "2.0.0"`, `ACLGUARD_CODENAME "Purple"`).
 - CLI truth: `print_usage()` in `src/main.c`.
-- MITRE mapping: README table (T1078.002, T1098, T1484, T1484.001, T1552, T1558.003).
+- MITRE mapping: [usage guide table](docs/USAGE.md#interpret-the-risk-score) (T1078.002, T1098, T1484, T1484.001, T1552, T1558.003).
 - Integration targets (NightForge harness, C4, Veil, security-research): [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 ## Live state outranks the record (fleet rule, 2026-10-26)

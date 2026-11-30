@@ -50,7 +50,7 @@ For package installation, directory configuration, output examples, and the full
 make test
 ```
 
-The live LDAP smoke test skips when directory credentials are absent. The offline test also runs the bundled alert simulation, which can update mock fixtures.
+The live LDAP smoke test skips when directory credentials are absent. The offline test requires Python 3 and runs the bundled alert simulation, which can update mock fixtures.
 
 ## Read the findings, know the boundary
 

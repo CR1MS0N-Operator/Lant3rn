@@ -6,10 +6,10 @@ This guide describes the **C v2.0.0 “Purple”** baseline. The Lantern Go CLI,
 
 ## Build
 
-Requirements: GCC, Make, OpenLDAP (`libldap`/`liblber`), and JSON-C development headers. For Ubuntu/Debian:
+Build requirements: GCC, Make, OpenLDAP (`libldap`/`liblber`), and JSON-C development headers. Python 3 is also required for `make test`. For Ubuntu/Debian:
 
 ```bash
-sudo apt install build-essential libldap2-dev libjson-c-dev
+sudo apt install build-essential libldap2-dev libjson-c-dev python3
 make clean && make
 ```
 
@@ -33,7 +33,7 @@ Mock mode reads bundled synthetic JSON fixtures from `data/mock/`. It demonstrat
 
 The status response has a `summary` string and a `data` object. Alert counts, fixture version, and timestamps reflect the fixture contents, not measurements of a live environment. See the [status fixture](../data/mock/status.json) for a complete example.
 
-For the scripted demonstration, use `./scripts/demo_mock.sh`. It also runs `scripts/simulate_kerberoasting.py`, which adds a synthetic alert and updates fixture status; inspect any resulting fixture changes before committing.
+For the scripted demonstration, use `./scripts/demo_mock.sh`; it displays the existing fixtures without changing them. The offline smoke test (`make test`) runs `scripts/simulate_kerberoasting.py`, which adds a synthetic alert and updates fixture status; inspect any resulting fixture changes before committing.
 
 ## Connect to a directory
 
@@ -95,20 +95,24 @@ Subcommand JSON is an object with `summary` and `data` fields; the fields inside
 ./aclguard --mock alerts --recent --json > alerts.json
 ```
 
-Legacy exports remain available but are deprecated. They query live LDAP and write per-user records, not the subcommand envelope:
+Legacy exports remain available but are deprecated. They query live LDAP and write per-user records, not the subcommand envelope. Keep the three non-secret connection variables from the directory setup above, then prompt for the password again (the earlier example unsets it):
 
 ```bash
+read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
+echo
+export ACLGUARD_BIND_PW
 ./aclguard --export-json aclguard_users.json
 ./aclguard --export-csv aclguard_users.csv
+unset ACLGUARD_BIND_PW
 ```
 
 The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups`), permission flags, a risk score, and ATT&CK identifiers. The CSV export has corresponding columns, but the current writer does **not** quote or escape delimiters. Group DNs commonly contain commas; prefer JSON when field boundaries matter. Do not assume live runs are byte-identical: scan timestamps and timings can vary.
 
 ## Interpret the risk score
 
-The C implementation infers permission flags by matching group-name strings; it does not read effective ACLs. It adds weights for matching groups and caps the total at 100. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
+The C implementation infers permission flags by matching strings from `memberOf`; it does not read effective ACLs. It splits the concatenated membership DNs on commas, adds weights for matching fragments, and caps the total at 100. Parent OU names can therefore contribute to the score even when the group's name does not match. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
 
-| Signal | Weight per matching group | Current ATT&CK mapping |
+| Signal | Weight per matching DN fragment | Current ATT&CK mapping |
 | --- | --- | --- |
 | Admin membership | 40 | T1078.002 — Valid Accounts: Domain Accounts |
 | Write secrets | 35 | T1098 — Account Manipulation |

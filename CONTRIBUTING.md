@@ -15,7 +15,7 @@ There is no Go module or `cmd/lantern/` implementation in this baseline. Do not 
 sudo pacman -S base-devel openldap openldap-devel gcc make json-c
 
 # Ubuntu/Debian
-sudo apt install build-essential libldap2-dev libjson-c-dev
+sudo apt install build-essential libldap2-dev libjson-c-dev python3
 
 make clean && make
 ```
@@ -41,7 +41,14 @@ Run `make test` before every commit. If you change LDAP or output logic, also ru
 
 ## CI
 
-The checked-in [Lint Commits workflow](.github/workflows/commitlint.yml) calls the shared Conventional Commits check. It does not run C builds, smoke tests, or a Go toolchain. Run the build and smoke tests locally before submitting changes; automated build/test jobs remain future work.
+The checked-in workflows run on pull requests and pushes to `main`:
+
+| Workflow | Checks |
+| --- | --- |
+| [Lint Commits](.github/workflows/commitlint.yml) | Shared Conventional Commits check |
+| [CI](.github/workflows/ci.yml) | C build, `make test`, and ASan/UBSan compilation |
+
+The live LDAP test skips without connection settings. The sanitizer step compiles an instrumented binary; it does not run that binary. No Go toolchain is invoked while the rewrite remains planned. Run the build and smoke tests locally before submitting changes; Python 3 is required for the smoke test's synthetic alert simulation.
 
 ## Code style
 
