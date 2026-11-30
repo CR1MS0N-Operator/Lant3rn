@@ -61,7 +61,8 @@ typedef struct {
     char *cn;         // Common Name
     char *dn;         // Distinguished Name
     char *mail;       // Email
-    char *memberOf;   // Group memberships (comma-separated DNs)
+    char *memberOf;   // Group memberships for display ("; "-separated DNs)
+    char **groups;    // One DN per memberOf value
 
     struct {
         int isAdmin;           // Domain/Enterprise Admin membership

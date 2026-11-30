@@ -4,6 +4,10 @@ All notable changes to Lantern (ACLGuard). Format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+
+- Group classification parses each `memberOf` value as a DN and matches only the group CN, case-insensitively; OU and DC components no longer set permission flags. Built-in privileged groups match by well-known SID on Active Directory, and DnsAdmins, Key Admins, Enterprise Key Admins and Cert Publishers are now flagged. All `memberOf` values are read (previously only the first), and the `groups` display/export field is now `; `-separated.
+
 ### Planned (Lantern — Go rewrite)
 
 - Go implementation: single static binary, stdlib-first, `internal/{collect,graph,analyze,output,config,pipeline}` layout
