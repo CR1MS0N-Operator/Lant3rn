@@ -76,8 +76,8 @@ void ADUser_list_free(ADUser *users, int count) {
     free(users);
 }
 
-static void analyze_group_dn(ADUser *user, const char *group) {
-    if (!group) return;
+static void analyze_group_fragment(ADUser *user, const char *group) {
+    if (!group || group[0] == '\0') return;
 
     if (strstr(group, "Domain Admins") ||
         strstr(group, "Enterprise Admins") ||
@@ -132,6 +132,30 @@ static void analyze_group_dn(ADUser *user, const char *group) {
         user->perms.canWriteSecrets = 1;
         user->risk += 35;
     }
+}
+
+static char *trim_fragment(char *fragment) {
+    while (*fragment == ' ' || *fragment == '\t') fragment++;
+    char *end = fragment + strlen(fragment);
+    while (end > fragment && (end[-1] == ' ' || end[-1] == '\t')) end--;
+    *end = '\0';
+    return fragment;
+}
+
+static void analyze_group_dn(ADUser *user, const char *group) {
+    if (!group) return;
+
+    char *copy = strdup(group);
+    if (!copy) return;
+
+    char *saveptr = NULL;
+    for (char *fragment = strtok_r(copy, ",", &saveptr);
+         fragment != NULL;
+         fragment = strtok_r(NULL, ",", &saveptr)) {
+        analyze_group_fragment(user, trim_fragment(fragment));
+    }
+
+    free(copy);
 }
 
 static void analyze_primary_group(ADUser *user) {

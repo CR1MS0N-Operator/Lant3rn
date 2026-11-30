@@ -23,6 +23,38 @@ static void assert_admin_in_any_memberof_order(char **groups) {
     ADUser_free(&user);
 }
 
+static void assert_secret_keywords_do_not_span_dn_components(void) {
+    char group[] = "CN=Readers,OU=Secret Projects,DC=example,DC=com";
+    struct berval value = {strlen(group), group};
+    struct berval *vals[] = {&value, NULL};
+    ADUser user = {0};
+    user.primaryGroupID = -1;
+
+    assert(ADUser_collect_groups(&user, vals) == 0);
+    analyze_user_permissions(&user);
+
+    assert(user.perms.canReadSecrets == 0);
+    assert(user.risk == 0);
+
+    ADUser_free(&user);
+}
+
+static void assert_matching_dn_fragments_retain_weights(void) {
+    char group[] = "CN=Domain Admins,OU=Administrators,DC=example,DC=com";
+    struct berval value = {strlen(group), group};
+    struct berval *vals[] = {&value, NULL};
+    ADUser user = {0};
+    user.primaryGroupID = -1;
+
+    assert(ADUser_collect_groups(&user, vals) == 0);
+    analyze_user_permissions(&user);
+
+    assert(user.perms.isAdmin == 1);
+    assert(user.risk >= 80);
+
+    ADUser_free(&user);
+}
+
 int main(void) {
     char *ordinary_first[] = {
         "CN=Ordinary Users,OU=Groups,DC=example,DC=com",
@@ -35,6 +67,8 @@ int main(void) {
 
     assert_admin_in_any_memberof_order(ordinary_first);
     assert_admin_in_any_memberof_order(admin_first);
+    assert_secret_keywords_do_not_span_dn_components();
+    assert_matching_dn_fragments_retain_weights();
 
     ADUser primary_admin = {0};
     primary_admin.primaryGroupID = 512;
