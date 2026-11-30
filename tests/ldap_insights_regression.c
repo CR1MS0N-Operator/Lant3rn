@@ -111,7 +111,7 @@ static int expect_alert(struct json_object *root, const char *type, const char *
 int main(void) {
     unsetenv("ACLGUARD_ALERTS_FILE");
 
-    ADUser users[6] = {0};
+    ADUser users[7] = {0};
 
     apply_one(&users[0], "sAMAccountName", "svc-test$");
     const char *computer_classes[] = {"top", "person", "organizationalPerson", "user", "computer"};
@@ -149,13 +149,18 @@ int main(void) {
     apply_one(&users[5], "userAccountControl", "512");
     apply_one(&users[5], "servicePrincipalName", "HTTP/oddball.example.com");
 
+    apply_one(&users[6], "sAMAccountName", "uac-computer$");
+    apply_attr(&users[6], "objectClass", user_classes, 4);
+    apply_one(&users[6], "userAccountControl", "4096");
+    apply_one(&users[6], "servicePrincipalName", "HTTP/uac-computer.example.com");
+
     if (!users[0].is_computer || users[1].is_computer || users[5].is_computer ||
-        users[3].group_count != 1 || users[4].group_count != 10) {
+        !users[6].is_computer || users[3].group_count != 1 || users[4].group_count != 10) {
         fprintf(stderr, "LDAP attribute parsing regression failed\n");
         return 1;
     }
 
-    char *output = capture_alerts_json(users, 6);
+    char *output = capture_alerts_json(users, 7);
     if (!output) {
         fprintf(stderr, "failed to capture alert output\n");
         return 1;
@@ -175,9 +180,10 @@ int main(void) {
     failures += expect_alert(root, "Unusual LDAP Enumeration", "deepgroup", 0);
     failures += expect_alert(root, "Unusual LDAP Enumeration", "manygroups", 1);
     failures += expect_alert(root, "Kerberoasting", "oddball$", 1);
+    failures += expect_alert(root, "Kerberoasting", "uac-computer$", 0);
 
     json_object_put(root);
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 7; i++) {
         ADUser_free(&users[i]);
     }
     if (failures) return 1;
