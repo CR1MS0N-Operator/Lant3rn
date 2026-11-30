@@ -105,6 +105,14 @@ int main(void) {
     CHECK(u.perms.hasServiceAcct, "CamelCase SQL keyword in CN sets service flag");
     ADUser_free(&u);
 
+    u = analyze_one("CN=SECRETARIAT READERS,OU=Groups,DC=corp,DC=local", 0);
+    CHECK(!u.perms.canReadSecrets && u.risk == 0, "SECRETARIAT is not the word Secret");
+    ADUser_free(&u);
+
+    u = analyze_one("CN=ITSecretReaders,OU=Groups,DC=corp,DC=local", 0);
+    CHECK(u.perms.canReadSecrets, "CamelCase Secret/Reader words set read-secret flag");
+    ADUser_free(&u);
+
     u = analyze_one("CN=Vault Secret Writers,OU=Groups,DC=corp,DC=local", 0);
     CHECK(u.perms.canWriteSecrets && !u.perms.canReadSecrets, "secret writers group");
     ADUser_free(&u);

@@ -106,21 +106,28 @@ static int is_word_char(char c) {
     return isalnum((unsigned char)c);
 }
 
-// Case-insensitive match of word as a whole word (optionally plural, or
-// followed by a CamelCase boundary) inside a group name.
+static int word_starts_at(const char *name, const char *p) {
+    if (p == name || !is_word_char(p[-1])) return 1;
+    return isupper((unsigned char)p[0]) &&
+           (islower((unsigned char)p[-1]) || islower((unsigned char)p[1]));
+}
+
+static int word_ends_at(const char *end) {
+    if (!is_word_char(*end)) return 1;
+    return isupper((unsigned char)end[0]) &&
+           (islower((unsigned char)end[-1]) || islower((unsigned char)end[1]));
+}
+
+// Case-insensitive match of word as a whole word (optionally plural) inside
+// a group name; CamelCase transitions count as word boundaries.
 static int name_has_word(const char *name, const char *word) {
     size_t wlen = strlen(word);
     for (const char *p = name; *p; p++) {
-        if (p != name && is_word_char(p[-1]) &&
-            !(isupper((unsigned char)p[0]) && islower((unsigned char)p[-1]))) {
-            continue;
-        }
+        if (!word_starts_at(name, p)) continue;
         if (strncasecmp(p, word, wlen) != 0) continue;
         const char *after = p + wlen;
-        if (*after == 's' || *after == 'S') {
-            if (!is_word_char(after[1])) return 1;
-        }
-        if (!is_word_char(*after) || isupper((unsigned char)*after)) return 1;
+        if (word_ends_at(after)) return 1;
+        if ((*after == 's' || *after == 'S') && word_ends_at(after + 1)) return 1;
     }
     return 0;
 }
