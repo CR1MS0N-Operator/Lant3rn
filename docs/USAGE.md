@@ -106,11 +106,11 @@ export ACLGUARD_BIND_PW
 unset ACLGUARD_BIND_PW
 ```
 
-The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups`), permission flags, a risk score, and ATT&CK identifiers. The CSV export has corresponding columns, but the current writer does **not** quote or escape delimiters. Group DNs commonly contain commas; prefer JSON when field boundaries matter. Do not assume live runs are byte-identical: scan timestamps and timings can vary.
+The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups` as an array of DNs, `primaryGroupID`), permission flags, a risk score, and ATT&CK identifiers. The CSV export has corresponding columns, but the current writer does **not** quote or escape delimiters. Group DNs commonly contain commas; prefer JSON when field boundaries matter. Do not assume live runs are byte-identical: scan timestamps and timings can vary.
 
 ## Interpret the risk score
 
-The C implementation infers permission flags by matching strings from `memberOf`; it does not read effective ACLs. It splits the concatenated membership DNs on commas, adds weights for matching fragments, and caps the total at 100. Parent OU names can therefore contribute to the score even when the group's name does not match. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
+The C implementation infers permission flags by matching strings from each collected `memberOf` DN and by mapping well-known privileged `primaryGroupID` RIDs; it does not read effective ACLs. It adds weights for matching fragments and caps the total at 100. Parent OU names can therefore contribute to the score even when the group's name does not match. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
 
 | Signal | Weight per matching DN fragment | Current ATT&CK mapping |
 | --- | --- | --- |
