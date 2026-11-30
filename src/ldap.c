@@ -258,6 +258,15 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         return NULL;
     }
 
+    // libldap merges chased referral results into one response and drops the
+    // paging cookie, which would end the loop after the first page.
+    rc = ldap_set_option(ld, LDAP_OPT_REFERRALS, LDAP_OPT_OFF);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP referral setup failed: %s", ldap_err2string(rc));
+        ldap_unbind_ext_s(ld, NULL, NULL);
+        return NULL;
+    }
+
     // 2. Prepare credentials
     struct berval cred;
     cred.bv_val = config->bind_pw;
@@ -283,6 +292,7 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
     ADUser *users = NULL;
     int num_entries = 0;
     int cap = 0;
+    int skipped_refs = 0;
     struct berval *cookie = NULL;
 
     do {
@@ -328,6 +338,9 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
             goto fail;
         }
 
+        int refs = ldap_count_references(ld, result);
+        if (refs > 0) skipped_refs += refs;
+
         if (append_page_entries(ld, result, &users, &num_entries, &cap) != 0) {
             ldap_controls_free(resp_ctrls);
             goto fail;
@@ -362,6 +375,12 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
     } while (cookie != NULL);
 
     ldap_unbind_ext_s(ld, NULL, NULL);
+
+    if (skipped_refs > 0) {
+        fprintf(stderr,
+                "warning: %d LDAP search reference(s) to other naming contexts were not followed.\n",
+                skipped_refs);
+    }
 
     if (num_entries == 0) {
         log_error("LDAP search returned no user entries.");
