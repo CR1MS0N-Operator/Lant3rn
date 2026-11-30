@@ -61,7 +61,9 @@ typedef struct {
     char *cn;         // Common Name
     char *dn;         // Distinguished Name
     char *mail;       // Email
-    char *memberOf;   // Group memberships (comma-separated DNs)
+    char **memberOf;  // Group membership DNs
+    int memberOfCount;
+    int primaryGroupID;  // AD primary group RID, -1 when unknown
 
     struct {
         int isAdmin;           // Domain/Enterprise Admin membership
@@ -82,7 +84,7 @@ typedef struct {
 
 ### 1.4 Analysis model
 
-Analysis is **group-membership based**: permission flags derive from matching group names against known high-risk groups, then a weighted risk score is computed (admin +40, write secrets +35, delegation +30, password reset +25, read secrets +20, ACL modify +20, service account +15; capped at 100). No raw DACL/ACE parsing. Direct memberships only — no transitive resolution.
+Analysis is **group-membership based**: permission flags derive from matching every collected `memberOf` DN against known high-risk groups and from mapping well-known privileged `primaryGroupID` RIDs, then a weighted risk score is computed (admin +40, write secrets +35, delegation +30, password reset +25, read secrets +20, ACL modify +20, service account +15; capped at 100). No raw DACL/ACE parsing. Direct memberships only — no transitive resolution.
 
 ### 1.5 Build
 
