@@ -1,5 +1,6 @@
 #include "aclguard_ldap.h"
 #include "error_handler.h"
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,12 +13,50 @@ void ADUser_free(ADUser *user) {
     free(user->cn);
     free(user->dn);
     free(user->mail);
+    for (int i = 0; i < user->memberOfCount; i++) {
+        free(user->memberOf[i]);
+    }
     free(user->memberOf);
     user->username = NULL;
     user->cn = NULL;
     user->dn = NULL;
     user->mail = NULL;
     user->memberOf = NULL;
+    user->memberOfCount = 0;
+    user->primaryGroupID = -1;
+}
+
+char *ADUser_memberOf_join(const ADUser *user, const char *delimiter) {
+    if (!user || user->memberOfCount <= 0 || !user->memberOf) return NULL;
+
+    size_t delimiter_len = strlen(delimiter);
+    size_t length = 1;
+    for (int i = 0; i < user->memberOfCount; i++) {
+        if (!user->memberOf[i]) continue;
+        length += strlen(user->memberOf[i]);
+        if (i + 1 < user->memberOfCount) length += delimiter_len;
+    }
+
+    char *joined = calloc(length, 1);
+    if (!joined) return NULL;
+    for (int i = 0; i < user->memberOfCount; i++) {
+        if (!user->memberOf[i]) continue;
+        if (joined[0] != '\0') strcat(joined, delimiter);
+        strcat(joined, user->memberOf[i]);
+    }
+    return joined;
+}
+
+static int ADUser_add_group(ADUser *user, const struct berval *value) {
+    char **groups = realloc(user->memberOf, (size_t)(user->memberOfCount + 1) * sizeof(char *));
+    if (!groups) return -1;
+    user->memberOf = groups;
+
+    char *group = strndup(value->bv_val, value->bv_len);
+    if (!group) return -1;
+
+    user->memberOf[user->memberOfCount++] = group;
+    return 0;
 }
 
 void ADUser_list_free(ADUser *users, int count) {
@@ -27,6 +66,99 @@ void ADUser_list_free(ADUser *users, int count) {
     }
     free(users);
 }
+
+static void analyze_group_dn(ADUser *user, const char *group) {
+    if (!group) return;
+
+    if (strstr(group, "Domain Admins") ||
+        strstr(group, "Enterprise Admins") ||
+        strstr(group, "Schema Admins") ||
+        strstr(group, "Administrators") ||
+        strstr(group, "Group Policy Creator Owners") ||
+        strstr(group, "Domain Controllers") ||
+        strstr(group, "Administrator")) {
+        user->perms.isAdmin = 1;
+        user->perms.isPrivileged = 1;
+        user->risk += 40;
+    }
+
+    if (strstr(group, "Account Operators") ||
+        strstr(group, "Help Desk") ||
+        strstr(group, "Password Reset")) {
+        user->perms.canResetPasswords = 1;
+        user->perms.isPrivileged = 1;
+        user->risk += 25;
+    }
+
+    if (strstr(group, "Backup Operators") ||
+        strstr(group, "Server Operators") ||
+        strstr(group, "Print Operators") ||
+        strstr(group, "Remote Desktop Users") ||
+        strstr(group, "Power Users")) {
+        user->perms.canModifyACLs = 1;
+        user->perms.isPrivileged = 1;
+        user->risk += 20;
+    }
+
+    if (strstr(group, "Service") ||
+        strstr(group, "SQL") ||
+        strstr(group, "IIS") ||
+        strstr(group, "Exchange")) {
+        user->perms.hasServiceAcct = 1;
+        user->risk += 15;
+    }
+
+    if (strstr(group, "Delegation") ||
+        strstr(group, "Trusted")) {
+        user->perms.canDelegateAuth = 1;
+        user->risk += 30;
+    }
+
+    if (strstr(group, "Read") && strstr(group, "Secret")) {
+        user->perms.canReadSecrets = 1;
+        user->risk += 20;
+    }
+
+    if (strstr(group, "Write") && strstr(group, "Secret")) {
+        user->perms.canWriteSecrets = 1;
+        user->risk += 35;
+    }
+}
+
+static void analyze_primary_group(ADUser *user) {
+    switch (user->primaryGroupID) {
+        case 498: // Enterprise Read-only Domain Controllers
+        case 512: // Domain Admins
+        case 516: // Domain Controllers
+        case 518: // Schema Admins
+        case 519: // Enterprise Admins
+        case 520: // Group Policy Creator Owners
+        case 521: // Read-only Domain Controllers
+        case 522: // Cloneable Domain Controllers
+        case 526: // Key Admins
+        case 527: // Enterprise Key Admins
+        case 544: // Administrators
+            user->perms.isAdmin = 1;
+            user->perms.isPrivileged = 1;
+            user->risk += 40;
+            break;
+        case 548: // Account Operators
+            user->perms.canResetPasswords = 1;
+            user->perms.isPrivileged = 1;
+            user->risk += 25;
+            break;
+        case 549: // Server Operators
+        case 550: // Print Operators
+        case 551: // Backup Operators
+            user->perms.canModifyACLs = 1;
+            user->perms.isPrivileged = 1;
+            user->risk += 20;
+            break;
+        default:
+            break;
+    }
+}
+
 // Function to analyze user permissions based on group memberships
 void analyze_user_permissions(ADUser *user) {
     // Initialize all permissions to 0
@@ -39,79 +171,12 @@ void analyze_user_permissions(ADUser *user) {
     user->perms.canReadSecrets = 0;
     user->perms.canWriteSecrets = 0;
     user->risk = 0;
-    
-    if (!user->memberOf) return;
-    
-    char *groups = strdup(user->memberOf);
-    char *group = strtok(groups, ",");
-    
-    while (group != NULL) {
-        // Remove leading/trailing whitespace
-        while (*group == ' ' || *group == '\t') group++;
-        char *end = group + strlen(group) - 1;
-        while (end > group && (*end == ' ' || *end == '\t')) end--;
-        *(end + 1) = '\0';
-        
-        // Check for high-risk group memberships
-        if (strstr(group, "Domain Admins") || 
-            strstr(group, "Enterprise Admins") ||
-            strstr(group, "Schema Admins") ||
-            strstr(group, "Administrators") ||
-            strstr(group, "Group Policy Creator Owners") ||
-            strstr(group, "Domain Controllers") ||
-            strstr(group, "Administrator")) {
-            user->perms.isAdmin = 1;
-            user->perms.isPrivileged = 1;
-            user->risk += 40; // High risk for admin groups
-        }
-        
-        if (strstr(group, "Account Operators") ||
-            strstr(group, "Help Desk") ||
-            strstr(group, "Password Reset")) {
-            user->perms.canResetPasswords = 1;
-            user->perms.isPrivileged = 1;
-            user->risk += 25; // Medium-high risk for password reset
-        }
-        
-        if (strstr(group, "Backup Operators") ||
-            strstr(group, "Server Operators") ||
-            strstr(group, "Print Operators") ||
-            strstr(group, "Remote Desktop Users") ||
-            strstr(group, "Power Users")) {
-            user->perms.canModifyACLs = 1;
-            user->perms.isPrivileged = 1;
-            user->risk += 20; // Medium risk for ACL modification
-        }
-        
-        if (strstr(group, "Service") ||
-            strstr(group, "SQL") ||
-            strstr(group, "IIS") ||
-            strstr(group, "Exchange")) {
-            user->perms.hasServiceAcct = 1;
-            user->risk += 15; // Medium risk for service accounts
-        }
-        
-        if (strstr(group, "Delegation") ||
-            strstr(group, "Trusted")) {
-            user->perms.canDelegateAuth = 1;
-            user->risk += 30; // High risk for delegation
-        }
-        
-        if (strstr(group, "Read") && strstr(group, "Secret")) {
-            user->perms.canReadSecrets = 1;
-            user->risk += 20; // Medium risk for reading secrets
-        }
-        
-        if (strstr(group, "Write") && strstr(group, "Secret")) {
-            user->perms.canWriteSecrets = 1;
-            user->risk += 35; // High risk for writing secrets
-        }
-        
-        group = strtok(NULL, ",");
+
+    for (int i = 0; i < user->memberOfCount; i++) {
+        analyze_group_dn(user, user->memberOf[i]);
     }
-    
-    free(groups);
-    
+    analyze_primary_group(user);
+
     // Cap risk score at 100
     if (user->risk > 100) user->risk = 100;
 
@@ -148,7 +213,7 @@ void analyze_user_permissions(ADUser *user) {
 ADUser *fetch_real_users(const Config *config, int *count_out) {
     LDAP *ld = NULL;
     LDAPMessage *result = NULL, *entry = NULL;
-    char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", NULL};
+    char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", "primaryGroupID", NULL};
     int rc;
 
     *count_out = 0;
@@ -259,6 +324,8 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
          entry != NULL && i < num_entries;
          entry = ldap_next_entry(ld, entry), i++) {
 
+        users[i].primaryGroupID = -1;
+
         char *dn = ldap_get_dn(ld, entry);
         if (dn) {
             users[i].dn = strdup(dn);
@@ -267,13 +334,12 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
 
         BerElement *ber = NULL;
         char *attr;
-        struct berval **vals;
 
         for (attr = ldap_first_attribute(ld, entry, &ber);
              attr != NULL;
              attr = ldap_next_attribute(ld, entry, ber)) {
 
-            vals = ldap_get_values_len(ld, entry, attr);
+            struct berval **vals = ldap_get_values_len(ld, entry, attr);
             if (vals && vals[0]) {
                 if (strcmp(attr, "cn") == 0) {
                     users[i].cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
@@ -285,16 +351,22 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
                         users[i].username = strndup(vals[0]->bv_val, vals[0]->bv_len);
                     }
                 } else if (strcmp(attr, "memberOf") == 0) {
-                    // Handle multiple group memberships
-                    if (!users[i].memberOf) {
-                        users[i].memberOf = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                    } else {
-                        // Append additional groups
-                        size_t temp_sz = strlen(users[i].memberOf) + vals[0]->bv_len + 2;
-                        char *temp = malloc(temp_sz);
-                        snprintf(temp, temp_sz, "%s,%s", users[i].memberOf, vals[0]->bv_val);
-                        free(users[i].memberOf);
-                        users[i].memberOf = temp;
+                    for (int j = 0; vals[j]; j++) {
+                        if (ADUser_add_group(&users[i], vals[j]) != 0) {
+                            log_error("Memory allocation failed for group membership.");
+                            break;
+                        }
+                    }
+                } else if (strcmp(attr, "primaryGroupID") == 0) {
+                    char rid_buf[32];
+                    if (vals[0]->bv_len < sizeof(rid_buf)) {
+                        memcpy(rid_buf, vals[0]->bv_val, vals[0]->bv_len);
+                        rid_buf[vals[0]->bv_len] = '\0';
+                        char *end = NULL;
+                        long rid = strtol(rid_buf, &end, 10);
+                        if (end != rid_buf && *end == '\0' && rid >= 0 && rid <= INT_MAX) {
+                            users[i].primaryGroupID = (int)rid;
+                        }
                     }
                 }
             }

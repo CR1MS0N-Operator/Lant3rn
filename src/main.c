@@ -179,8 +179,14 @@ static int handle_legacy(int argc, char *argv[]) {
             printf("Email: %s\n", users[i].mail);
         }
 
-        if (users[i].memberOf) {
-            printf("Groups: %s\n", users[i].memberOf);
+        if (users[i].memberOfCount > 0) {
+            printf("Groups:\n");
+            for (int j = 0; j < users[i].memberOfCount; j++) {
+                printf("  - %s\n", users[i].memberOf[j]);
+            }
+        }
+        if (users[i].primaryGroupID >= 0) {
+            printf("Primary Group RID: %d\n", users[i].primaryGroupID);
         }
 
         display_user_permissions(&users[i]);
