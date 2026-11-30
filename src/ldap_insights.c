@@ -222,7 +222,7 @@ static struct json_object *build_incidents(StringList *kerb_ids,
     if (kerb_ids->count > 0) {
         struct json_object *inc = json_object_new_object();
         json_object_object_add(inc, "id", json_object_new_string("INC-LDAP-0001"));
-        json_object_object_add(inc, "title", json_object_new_string("Suspicious Service Ticket Burst"));
+        json_object_object_add(inc, "title", json_object_new_string("Kerberoastable User Account Exposure"));
         json_object_object_add(inc, "status", json_object_new_string("open"));
         json_object_object_add(inc, "severity", json_object_new_string("high"));
         json_object_object_add(inc, "started", json_object_new_string(time_buf));
