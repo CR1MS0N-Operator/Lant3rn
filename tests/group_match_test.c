@@ -155,7 +155,7 @@ int main(void) {
     u.groups = calloc(4, sizeof(char *));
     for (int i = 0; i < 4; i++) u.groups[i] = strdup(inv[i]);
     u.group_count = 4;
-    resolve_group_rids(&u, known, 1);
+    resolve_group_rids(NULL, &u, known, 1);
     CHECK(u.group_rids && u.group_rids[0] == 512, "inventory DN matches after normalization");
     CHECK(u.group_rids && u.group_rids[1] == -1, "same-named group outside inventory is a look-alike");
     CHECK(u.group_rids && u.group_rids[2] == 0, "group missing from a partial inventory stays unknown");

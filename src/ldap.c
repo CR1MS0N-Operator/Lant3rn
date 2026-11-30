@@ -390,10 +390,32 @@ static int inventory_has_rid(const WellKnownGroup *known, int known_count, int r
 }
 
 // A group that is not in the inventory but is named like a well-known group
-// whose real SID-bearing group was found is a look-alike (-1). Groups whose
-// well-known counterpart was not found (other domain, scoped search) stay
+// is a look-alike (-1) when that RID's real group was found; otherwise its
+// own objectSid is read. Groups that cannot be read (other domain) stay
 // unknown (0) and fall back to name matching.
-static void resolve_group_rids(ADUser *user, const WellKnownGroup *known, int known_count) {
+// Reads one group's objectSid by DN. Returns its well-known RID, -1 if the
+// group exists with an ordinary SID, or 0 if it cannot be read (e.g. it lives
+// in another domain of the forest).
+static int lookup_group_rid(LDAP *ld, const char *dn) {
+    char *attrs[] = {"objectSid", NULL};
+    LDAPMessage *result = NULL;
+    int rid = 0;
+
+    if (ldap_search_ext_s(ld, dn, LDAP_SCOPE_BASE, "(objectClass=group)", attrs, 0,
+                          NULL, NULL, NULL, LDAP_NO_LIMIT, &result) == LDAP_SUCCESS) {
+        LDAPMessage *e = ldap_first_entry(ld, result);
+        struct berval **vals = e ? ldap_get_values_len(ld, e, "objectSid") : NULL;
+        if (vals && vals[0]) {
+            rid = well_known_rid_from_sid(vals[0]);
+            if (rid == 0) rid = -1;
+        }
+        if (vals) ldap_value_free_len(vals);
+    }
+    ldap_msgfree(result);
+    return rid;
+}
+
+static void resolve_group_rids(LDAP *ld, ADUser *user, const WellKnownGroup *known, int known_count) {
     if (known_count == 0 || user->group_count == 0) return;
     user->group_rids = calloc((size_t)user->group_count, sizeof(int));
     if (!user->group_rids) return;
@@ -414,9 +436,12 @@ static void resolve_group_rids(ADUser *user, const WellKnownGroup *known, int kn
         if (!cn) continue;
         for (size_t p = 0; p < PRIVILEGED_GROUP_COUNT; p++) {
             if (privileged_groups[p].rid > 0 &&
-                strcasecmp(cn, privileged_groups[p].name) == 0 &&
-                inventory_has_rid(known, known_count, privileged_groups[p].rid)) {
-                user->group_rids[i] = -1;
+                strcasecmp(cn, privileged_groups[p].name) == 0) {
+                if (inventory_has_rid(known, known_count, privileged_groups[p].rid)) {
+                    user->group_rids[i] = -1;
+                } else if (ld) {
+                    user->group_rids[i] = lookup_group_rid(ld, user->groups[i]);
+                }
                 break;
             }
         }
@@ -611,7 +636,7 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
             ber_free(ber, 0);
         }
         
-        resolve_group_rids(&users[i], known_groups, known_count);
+        resolve_group_rids(ld, &users[i], known_groups, known_count);
         analyze_user_permissions(&users[i]);
     }
 
