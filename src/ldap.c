@@ -271,13 +271,15 @@ int ldap_parse_memberof_range(const char *attr, long *next_low, int *has_more) {
     return 1;
 }
 
-static void collect_memberof_values(ADUser *user, struct berval **vals) {
+static int collect_memberof_values(ADUser *user, struct berval **vals) {
     if (ADUser_collect_groups(user, vals) != 0) {
         log_error("Memory allocation failed for group membership.");
+        return -1;
     }
+    return 0;
 }
 
-static void fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_low, ADUser *user) {
+static int fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_low, ADUser *user) {
     for (int attempts = 0; attempts < 128; attempts++) {
         char range_attr[64];
         snprintf(range_attr, sizeof(range_attr), "memberOf;range=%ld-*", next_low);
@@ -298,12 +300,13 @@ static void fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_
         if (rc != LDAP_SUCCESS) {
             log_error("LDAP ranged memberOf search failed: %s", ldap_err2string(rc));
             if (range_result) ldap_msgfree(range_result);
-            return;
+            return -1;
         }
 
         LDAPMessage *range_entry = ldap_first_entry(ld, range_result);
         int found_range = 0;
         int complete = 0;
+        int collect_failed = 0;
         long following_low = -1;
 
         if (range_entry) {
@@ -315,7 +318,7 @@ static void fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_
                 int more = 0;
                 if (ldap_parse_memberof_range(attr, &candidate_low, &more) == 1) {
                     struct berval **vals = ldap_get_values_len(ld, range_entry, attr);
-                    collect_memberof_values(user, vals);
+                    if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
                     if (vals) ldap_value_free_len(vals);
                     found_range = 1;
                     complete = !more;
@@ -327,18 +330,24 @@ static void fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_
         }
         ldap_msgfree(range_result);
 
-        if (!found_range || complete) return;
+        if (collect_failed) return -1;
+        if (complete) return 0;
+        if (!found_range) {
+            log_error("LDAP ranged memberOf search returned no range values.");
+            return -1;
+        }
         if (following_low <= next_low) {
             log_error("LDAP ranged memberOf search did not advance; stopping retrieval.");
-            return;
+            return -1;
         }
         next_low = following_low;
     }
 
     log_error("LDAP ranged memberOf retrieval exceeded the safety limit.");
+    return -1;
 }
 
-static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
+static int parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
     user->primaryGroupID = -1;
 
     char *dn = ldap_get_dn(ld, entry);
@@ -350,6 +359,7 @@ static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
     BerElement *ber = NULL;
     char *attr;
     int memberof_has_more = 0;
+    int collect_failed = 0;
     long memberof_next_low = -1;
 
     for (attr = ldap_first_attribute(ld, entry, &ber);
@@ -368,9 +378,9 @@ static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
                     user->username = strndup(vals[0]->bv_val, vals[0]->bv_len);
                 }
             } else if (strcasecmp(attr, "memberOf") == 0) {
-                collect_memberof_values(user, vals);
+                if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
             } else if (ldap_parse_memberof_range(attr, &memberof_next_low, &memberof_has_more) == 1) {
-                collect_memberof_values(user, vals);
+                if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
             } else if (strcasecmp(attr, "primaryGroupID") == 0) {
                 char rid_buf[32];
                 if (vals[0]->bv_len < sizeof(rid_buf)) {
@@ -394,12 +404,21 @@ static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
         ber_free(ber, 0);
     }
 
-    if (memberof_has_more && user->dn) {
-        fetch_remaining_memberof_ranges(ld, user->dn, memberof_next_low, user);
+    if (collect_failed) return -1;
+
+    if (memberof_has_more) {
+        if (!user->dn) {
+            log_error("LDAP ranged memberOf retrieval requires an entry DN.");
+            return -1;
+        }
+        if (fetch_remaining_memberof_ranges(ld, user->dn, memberof_next_low, user) != 0) {
+            return -1;
+        }
     }
 
     // Analyze user permissions based on group memberships
     analyze_user_permissions(user);
+    return 0;
 }
 
 static int append_page_entries(LDAP *ld, LDAPMessage *result,
@@ -420,7 +439,10 @@ static int append_page_entries(LDAP *ld, LDAPMessage *result,
             *users = grown;
             *cap = new_cap;
         }
-        parse_user_entry(ld, entry, &(*users)[*count]);
+        if (parse_user_entry(ld, entry, &(*users)[*count]) != 0) {
+            ADUser_free(&(*users)[*count]);
+            return -1;
+        }
         (*count)++;
     }
     return 0;
