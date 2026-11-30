@@ -8,7 +8,10 @@ typedef struct {
     char *cn;         // Common Name
     char *dn;         // Distinguished Name
     char *mail;       // Email address
-    char *memberOf;   // Group memberships (comma-separated)
+    char *memberOf;   // Group memberships for display ("; "-separated DNs)
+    char **groups;    // Group memberships, one DN per memberOf value
+    int *group_rids;  // Per-group well-known RID (>0), not well-known (-1), unknown (0); may be NULL
+    int group_count;
     
     // Permission flags (1 = has permission, 0 = no permission)
     struct {

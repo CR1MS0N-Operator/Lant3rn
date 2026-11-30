@@ -2,9 +2,51 @@
 #include "error_handler.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <ctype.h>
+#include <stdint.h>
 #include <string.h>
+#include <strings.h>
 #include <ldap.h>
 
+
+enum {
+    GRP_ADMIN        = 1 << 0,
+    GRP_RESET        = 1 << 1,
+    GRP_ACL          = 1 << 2,
+    GRP_SERVICE      = 1 << 3,
+    GRP_DELEGATION   = 1 << 4,
+    GRP_READ_SECRET  = 1 << 5,
+    GRP_WRITE_SECRET = 1 << 6
+};
+
+// Built-in privileged groups. rid > 0 is the well-known RID; builtin selects
+// S-1-5-32-<rid> over the domain-relative S-1-5-21-<domain>-<rid>. rid == 0
+// means the group has no fixed RID and can only be matched by name.
+static const struct {
+    const char *name;
+    int rid;
+    int builtin;
+    int flags;
+} privileged_groups[] = {
+    {"Domain Admins",               512, 0, GRP_ADMIN},
+    {"Domain Controllers",          516, 0, GRP_ADMIN},
+    {"Schema Admins",               518, 0, GRP_ADMIN},
+    {"Enterprise Admins",           519, 0, GRP_ADMIN},
+    {"Group Policy Creator Owners", 520, 0, GRP_ADMIN},
+    {"Key Admins",                  526, 0, GRP_ADMIN},
+    {"Enterprise Key Admins",       527, 0, GRP_ADMIN},
+    {"Administrators",              544, 1, GRP_ADMIN},
+    {"DnsAdmins",                     0, 0, GRP_ADMIN},
+    {"Account Operators",           548, 1, GRP_RESET},
+    {"Cert Publishers",             517, 0, GRP_ACL},
+    {"Power Users",                 547, 1, GRP_ACL},
+    {"Server Operators",            549, 1, GRP_ACL},
+    {"Print Operators",             550, 1, GRP_ACL},
+    {"Backup Operators",            551, 1, GRP_ACL},
+    {"Remote Desktop Users",        555, 1, GRP_ACL},
+};
+
+#define PRIVILEGED_GROUP_COUNT (sizeof(privileged_groups) / sizeof(privileged_groups[0]))
 
 void ADUser_free(ADUser *user) {
     if (!user) return;
@@ -13,11 +55,19 @@ void ADUser_free(ADUser *user) {
     free(user->dn);
     free(user->mail);
     free(user->memberOf);
+    for (int i = 0; i < user->group_count; i++) {
+        free(user->groups[i]);
+    }
+    free(user->groups);
+    free(user->group_rids);
     user->username = NULL;
     user->cn = NULL;
     user->dn = NULL;
     user->mail = NULL;
     user->memberOf = NULL;
+    user->groups = NULL;
+    user->group_rids = NULL;
+    user->group_count = 0;
 }
 
 void ADUser_list_free(ADUser *users, int count) {
@@ -27,6 +77,94 @@ void ADUser_list_free(ADUser *users, int count) {
     }
     free(users);
 }
+
+// Returns the unescaped value of the first RDN's CN, or NULL if the DN does
+// not parse or does not start with CN=.
+static char *group_cn_from_dn(const char *dn) {
+    LDAPDN parsed = NULL;
+    char *cn = NULL;
+
+    if (!dn || ldap_str2dn(dn, &parsed, LDAP_DN_FORMAT_LDAPV3) != LDAP_SUCCESS) {
+        return NULL;
+    }
+    if (parsed && parsed[0]) {
+        for (int i = 0; parsed[0][i]; i++) {
+            LDAPAVA *ava = parsed[0][i];
+            if (ava->la_attr.bv_len == 2 &&
+                strncasecmp(ava->la_attr.bv_val, "CN", 2) == 0 &&
+                !(ava->la_flags & LDAP_AVA_BINARY)) {
+                cn = strndup(ava->la_value.bv_val, ava->la_value.bv_len);
+                break;
+            }
+        }
+    }
+    ldap_dnfree(parsed);
+    return cn;
+}
+
+static int is_word_char(char c) {
+    return isalnum((unsigned char)c);
+}
+
+// Case-insensitive match of word as a whole word (optionally plural, or
+// followed by a CamelCase boundary) inside a group name.
+static int name_has_word(const char *name, const char *word) {
+    size_t wlen = strlen(word);
+    for (const char *p = name; *p; p++) {
+        if (p != name && is_word_char(p[-1]) &&
+            !(isupper((unsigned char)p[0]) && islower((unsigned char)p[-1]))) {
+            continue;
+        }
+        if (strncasecmp(p, word, wlen) != 0) continue;
+        const char *after = p + wlen;
+        if (*after == 's' || *after == 'S') {
+            if (!is_word_char(after[1])) return 1;
+        }
+        if (!is_word_char(*after) || isupper((unsigned char)*after)) return 1;
+    }
+    return 0;
+}
+
+// rid > 0: group's SID is that well-known RID; rid < 0: SIDs were resolved
+// and this group is not a well-known one; rid == 0: SID unknown.
+static int classify_group(const char *cn, int rid) {
+    if (rid > 0) {
+        for (size_t i = 0; i < PRIVILEGED_GROUP_COUNT; i++) {
+            if (privileged_groups[i].rid == rid) return privileged_groups[i].flags;
+        }
+    }
+    if (!cn) return 0;
+
+    for (size_t i = 0; i < PRIVILEGED_GROUP_COUNT; i++) {
+        if (rid < 0 && privileged_groups[i].rid > 0) continue;
+        if (strcasecmp(cn, privileged_groups[i].name) == 0) {
+            return privileged_groups[i].flags;
+        }
+    }
+
+    int flags = 0;
+    if (name_has_word(cn, "Help Desk") || name_has_word(cn, "Helpdesk") ||
+        name_has_word(cn, "Password Reset")) {
+        flags |= GRP_RESET;
+    }
+    if (name_has_word(cn, "Service") || name_has_word(cn, "SQL") ||
+        name_has_word(cn, "IIS") || name_has_word(cn, "Exchange")) {
+        flags |= GRP_SERVICE;
+    }
+    if (name_has_word(cn, "Delegation")) {
+        flags |= GRP_DELEGATION;
+    }
+    if (name_has_word(cn, "Secret")) {
+        if (name_has_word(cn, "Read") || name_has_word(cn, "Reader")) {
+            flags |= GRP_READ_SECRET;
+        }
+        if (name_has_word(cn, "Write") || name_has_word(cn, "Writer")) {
+            flags |= GRP_WRITE_SECRET;
+        }
+    }
+    return flags;
+}
+
 // Function to analyze user permissions based on group memberships
 void analyze_user_permissions(ADUser *user) {
     // Initialize all permissions to 0
@@ -39,85 +177,52 @@ void analyze_user_permissions(ADUser *user) {
     user->perms.canReadSecrets = 0;
     user->perms.canWriteSecrets = 0;
     user->risk = 0;
-    
-    if (!user->memberOf) return;
-    
-    char *groups = strdup(user->memberOf);
-    char *group = strtok(groups, ",");
-    
-    while (group != NULL) {
-        // Remove leading/trailing whitespace
-        while (*group == ' ' || *group == '\t') group++;
-        char *end = group + strlen(group) - 1;
-        while (end > group && (*end == ' ' || *end == '\t')) end--;
-        *(end + 1) = '\0';
-        
-        // Check for high-risk group memberships
-        if (strstr(group, "Domain Admins") || 
-            strstr(group, "Enterprise Admins") ||
-            strstr(group, "Schema Admins") ||
-            strstr(group, "Administrators") ||
-            strstr(group, "Group Policy Creator Owners") ||
-            strstr(group, "Domain Controllers") ||
-            strstr(group, "Administrator")) {
+    user->mitre_attack = NULL;
+    user->mitre_name = NULL;
+
+    for (int i = 0; i < user->group_count; i++) {
+        char *cn = group_cn_from_dn(user->groups[i]);
+        int rid = user->group_rids ? user->group_rids[i] : 0;
+        int flags = classify_group(cn, rid);
+        free(cn);
+
+        if (flags & GRP_ADMIN) {
             user->perms.isAdmin = 1;
             user->perms.isPrivileged = 1;
             user->risk += 40; // High risk for admin groups
         }
-        
-        if (strstr(group, "Account Operators") ||
-            strstr(group, "Help Desk") ||
-            strstr(group, "Password Reset")) {
+        if (flags & GRP_RESET) {
             user->perms.canResetPasswords = 1;
             user->perms.isPrivileged = 1;
             user->risk += 25; // Medium-high risk for password reset
         }
-        
-        if (strstr(group, "Backup Operators") ||
-            strstr(group, "Server Operators") ||
-            strstr(group, "Print Operators") ||
-            strstr(group, "Remote Desktop Users") ||
-            strstr(group, "Power Users")) {
+        if (flags & GRP_ACL) {
             user->perms.canModifyACLs = 1;
             user->perms.isPrivileged = 1;
             user->risk += 20; // Medium risk for ACL modification
         }
-        
-        if (strstr(group, "Service") ||
-            strstr(group, "SQL") ||
-            strstr(group, "IIS") ||
-            strstr(group, "Exchange")) {
+        if (flags & GRP_SERVICE) {
             user->perms.hasServiceAcct = 1;
             user->risk += 15; // Medium risk for service accounts
         }
-        
-        if (strstr(group, "Delegation") ||
-            strstr(group, "Trusted")) {
+        if (flags & GRP_DELEGATION) {
             user->perms.canDelegateAuth = 1;
             user->risk += 30; // High risk for delegation
         }
-        
-        if (strstr(group, "Read") && strstr(group, "Secret")) {
+        if (flags & GRP_READ_SECRET) {
             user->perms.canReadSecrets = 1;
             user->risk += 20; // Medium risk for reading secrets
         }
-        
-        if (strstr(group, "Write") && strstr(group, "Secret")) {
+        if (flags & GRP_WRITE_SECRET) {
             user->perms.canWriteSecrets = 1;
             user->risk += 35; // High risk for writing secrets
         }
-        
-        group = strtok(NULL, ",");
     }
-    
-    free(groups);
-    
+
     // Cap risk score at 100
     if (user->risk > 100) user->risk = 100;
 
     // Map highest-risk permission to MITRE ATT&CK technique
-    user->mitre_attack = NULL;
-    user->mitre_name = NULL;
     if (user->perms.isAdmin) {
         user->mitre_attack = "T1078.002";
         user->mitre_name = "Valid Accounts: Domain Accounts";
@@ -142,6 +247,155 @@ void analyze_user_permissions(ADUser *user) {
     } else if (user->perms.isPrivileged) {
         user->mitre_attack = "T1078.002";
         user->mitre_name = "Valid Accounts: Domain Accounts";
+    }
+}
+
+static uint32_t le32(const unsigned char *b) {
+    return (uint32_t)b[0] | ((uint32_t)b[1] << 8) |
+           ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+}
+
+// Returns the RID if the binary objectSid is one of the well-known privileged
+// group SIDs (S-1-5-32-<rid> or S-1-5-21-x-y-z-<rid>), otherwise 0.
+static int well_known_rid_from_sid(const struct berval *sid) {
+    const unsigned char *b = (const unsigned char *)sid->bv_val;
+    if (sid->bv_len < 8) return 0;
+    size_t sub_count = b[1];
+    if (b[0] != 1 || sub_count < 2 || sid->bv_len != 8 + 4 * sub_count) return 0;
+    if (b[2] || b[3] || b[4] || b[5] || b[6] || b[7] != 5) return 0;
+
+    uint32_t first = le32(b + 8);
+    uint32_t rid = le32(b + 8 + 4 * (sub_count - 1));
+    int builtin;
+    if (sub_count == 2 && first == 32) {
+        builtin = 1;
+    } else if (sub_count == 5 && first == 21) {
+        builtin = 0;
+    } else {
+        return 0;
+    }
+    for (size_t i = 0; i < PRIVILEGED_GROUP_COUNT; i++) {
+        if (privileged_groups[i].rid > 0 &&
+            (uint32_t)privileged_groups[i].rid == rid &&
+            privileged_groups[i].builtin == builtin) {
+            return privileged_groups[i].rid;
+        }
+    }
+    return 0;
+}
+
+typedef struct {
+    char *dn;  // normalized DN
+    int rid;
+} WellKnownGroup;
+
+static char *normalize_dn(const char *dn) {
+    char *norm = NULL;
+    if (ldap_dn_normalize(dn, LDAP_DN_FORMAT_LDAPV3, &norm, LDAP_DN_FORMAT_LDAPV3) == LDAP_SUCCESS && norm) {
+        char *copy = strdup(norm);
+        ldap_memfree(norm);
+        return copy;
+    }
+    return strdup(dn);
+}
+
+static void well_known_groups_free(WellKnownGroup *groups, int count) {
+    for (int i = 0; i < count; i++) free(groups[i].dn);
+    free(groups);
+}
+
+// Looks up AD's built-in groups (isCriticalSystemObject) under base_dn and
+// keeps those whose objectSid is a well-known privileged SID. Returns the
+// number found; 0 means SID matching is unavailable (e.g. OpenLDAP).
+static int load_well_known_groups(LDAP *ld, const char *base_dn, WellKnownGroup **out) {
+    char *attrs[] = {"objectSid", NULL};
+    LDAPMessage *result = NULL;
+    WellKnownGroup *groups = NULL;
+    int count = 0;
+
+    *out = NULL;
+    int rc = ldap_search_ext_s(ld, base_dn, LDAP_SCOPE_SUBTREE,
+                               "(&(objectClass=group)(isCriticalSystemObject=TRUE))",
+                               attrs, 0, NULL, NULL, NULL, LDAP_NO_LIMIT, &result);
+    if (rc != LDAP_SUCCESS) {
+        ldap_msgfree(result);
+        return 0;
+    }
+
+    int max = ldap_count_entries(ld, result);
+    if (max > 0) groups = calloc((size_t)max, sizeof(*groups));
+    if (!groups) {
+        ldap_msgfree(result);
+        return 0;
+    }
+
+    for (LDAPMessage *e = ldap_first_entry(ld, result); e && count < max; e = ldap_next_entry(ld, e)) {
+        struct berval **vals = ldap_get_values_len(ld, e, "objectSid");
+        int rid = (vals && vals[0]) ? well_known_rid_from_sid(vals[0]) : 0;
+        if (vals) ldap_value_free_len(vals);
+        if (rid == 0) continue;
+
+        char *dn = ldap_get_dn(ld, e);
+        if (!dn) continue;
+        groups[count].dn = normalize_dn(dn);
+        ldap_memfree(dn);
+        if (!groups[count].dn) continue;
+        groups[count].rid = rid;
+        count++;
+    }
+    ldap_msgfree(result);
+
+    if (count == 0) {
+        free(groups);
+        return 0;
+    }
+    *out = groups;
+    return count;
+}
+
+static void resolve_group_rids(ADUser *user, const WellKnownGroup *known, int known_count) {
+    if (known_count == 0 || user->group_count == 0) return;
+    user->group_rids = calloc((size_t)user->group_count, sizeof(int));
+    if (!user->group_rids) return;
+    for (int i = 0; i < user->group_count; i++) {
+        user->group_rids[i] = -1;
+        char *norm = normalize_dn(user->groups[i]);
+        if (!norm) continue;
+        for (int k = 0; k < known_count; k++) {
+            if (strcasecmp(norm, known[k].dn) == 0) {
+                user->group_rids[i] = known[k].rid;
+                break;
+            }
+        }
+        free(norm);
+    }
+}
+
+// Stores each memberOf value as its own DN and builds a "; "-joined display
+// string, since the DNs themselves contain commas.
+static void set_member_of(ADUser *user, struct berval **vals) {
+    int n = 0;
+    while (vals[n]) n++;
+    if (n == 0) return;
+
+    user->groups = calloc((size_t)n, sizeof(char *));
+    if (!user->groups) return;
+
+    size_t total = 1;
+    for (int i = 0; i < n; i++) {
+        char *dn = strndup(vals[i]->bv_val, vals[i]->bv_len);
+        if (!dn) continue;
+        user->groups[user->group_count++] = dn;
+        total += strlen(dn) + 2;
+    }
+
+    user->memberOf = malloc(total);
+    if (!user->memberOf) return;
+    user->memberOf[0] = '\0';
+    size_t len = 0;
+    for (int i = 0; i < user->group_count; i++) {
+        len += (size_t)snprintf(user->memberOf + len, total - len, "%s%s",
+                                i ? "; " : "", user->groups[i]);
     }
 }
 
@@ -253,6 +507,9 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         return NULL;
     }
 
+    WellKnownGroup *known_groups = NULL;
+    int known_count = load_well_known_groups(ld, config->base_dn, &known_groups);
+
     // 6. Extract CN and mail attributes
     int i = 0;
     for (entry = ldap_first_entry(ld, result);
@@ -284,17 +541,9 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
                     if (!users[i].username) {  // Only set if not already set
                         users[i].username = strndup(vals[0]->bv_val, vals[0]->bv_len);
                     }
-                } else if (strcmp(attr, "memberOf") == 0) {
-                    // Handle multiple group memberships
-                    if (!users[i].memberOf) {
-                        users[i].memberOf = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                    } else {
-                        // Append additional groups
-                        size_t temp_sz = strlen(users[i].memberOf) + vals[0]->bv_len + 2;
-                        char *temp = malloc(temp_sz);
-                        snprintf(temp, temp_sz, "%s,%s", users[i].memberOf, vals[0]->bv_val);
-                        free(users[i].memberOf);
-                        users[i].memberOf = temp;
+                } else if (strcasecmp(attr, "memberOf") == 0) {
+                    if (!users[i].groups) {
+                        set_member_of(&users[i], vals);
                     }
                 }
             }
@@ -308,11 +557,12 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
             ber_free(ber, 0);
         }
         
-        // Analyze user permissions based on group memberships
+        resolve_group_rids(&users[i], known_groups, known_count);
         analyze_user_permissions(&users[i]);
     }
 
     ldap_msgfree(result);
+    well_known_groups_free(known_groups, known_count);
     ldap_unbind_ext_s(ld, NULL, NULL);
 
     *count_out = num_entries;

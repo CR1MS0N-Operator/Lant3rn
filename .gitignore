@@ -26,3 +26,6 @@ config.cfg
 # OS
 .DS_Store
 Thumbs.db
+
+# Test binaries
+tests/group_match_test
