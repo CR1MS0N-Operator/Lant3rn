@@ -21,7 +21,7 @@ src/
 ├── ldap.c              # LDAP connectivity, user enumeration, permission analysis
 ├── ldap_insights.c     # Subcommand output: status, alerts, correlate, analyze, metrics
 ├── config.c            # Environment-variable configuration
-├── export.c            # JSON and RFC 4180 CSV export
+├── export.c            # JSON export and CSV with RFC 4180 quoting
 ├── error_handler.c     # Centralized error handling
 └── mock.c              # Offline mock data for --mock mode
 
