@@ -132,8 +132,8 @@ static int name_has_word(const char *name, const char *word) {
     return 0;
 }
 
-// rid > 0: group's SID is that well-known RID; rid < 0: SIDs were resolved
-// and this group is not a well-known one; rid == 0: SID unknown.
+// rid > 0: group's SID is that well-known RID; rid < 0: the name copies a
+// well-known group whose real SID-bearing DN is elsewhere; rid == 0: unknown.
 static int classify_group(const char *cn, int rid) {
     if (rid > 0) {
         for (size_t i = 0; i < PRIVILEGED_GROUP_COUNT; i++) {
@@ -311,7 +311,27 @@ static void well_known_groups_free(WellKnownGroup *groups, int count) {
     free(groups);
 }
 
-// Looks up AD's built-in groups (isCriticalSystemObject) under base_dn and
+// The domain root from the rootDSE, so built-in groups are found even when
+// base_dn is a user OU. NULL when the server does not publish it.
+static char *default_naming_context(LDAP *ld) {
+    char *attrs[] = {"defaultNamingContext", NULL};
+    LDAPMessage *result = NULL;
+    char *nc = NULL;
+
+    if (ldap_search_ext_s(ld, "", LDAP_SCOPE_BASE, "(objectClass=*)", attrs, 0,
+                          NULL, NULL, NULL, LDAP_NO_LIMIT, &result) == LDAP_SUCCESS) {
+        LDAPMessage *e = ldap_first_entry(ld, result);
+        struct berval **vals = e ? ldap_get_values_len(ld, e, "defaultNamingContext") : NULL;
+        if (vals && vals[0] && vals[0]->bv_len > 0) {
+            nc = strndup(vals[0]->bv_val, vals[0]->bv_len);
+        }
+        if (vals) ldap_value_free_len(vals);
+    }
+    ldap_msgfree(result);
+    return nc;
+}
+
+// Looks up AD's built-in groups (isCriticalSystemObject) in the domain and
 // keeps those whose objectSid is a well-known privileged SID. Returns the
 // number found; 0 means SID matching is unavailable (e.g. OpenLDAP).
 static int load_well_known_groups(LDAP *ld, const char *base_dn, WellKnownGroup **out) {
@@ -321,9 +341,11 @@ static int load_well_known_groups(LDAP *ld, const char *base_dn, WellKnownGroup 
     int count = 0;
 
     *out = NULL;
-    int rc = ldap_search_ext_s(ld, base_dn, LDAP_SCOPE_SUBTREE,
+    char *naming_context = default_naming_context(ld);
+    int rc = ldap_search_ext_s(ld, naming_context ? naming_context : base_dn, LDAP_SCOPE_SUBTREE,
                                "(&(objectClass=group)(isCriticalSystemObject=TRUE))",
                                attrs, 0, NULL, NULL, NULL, LDAP_NO_LIMIT, &result);
+    free(naming_context);
     if (rc != LDAP_SUCCESS) {
         ldap_msgfree(result);
         return 0;
@@ -360,21 +382,45 @@ static int load_well_known_groups(LDAP *ld, const char *base_dn, WellKnownGroup 
     return count;
 }
 
+static int inventory_has_rid(const WellKnownGroup *known, int known_count, int rid) {
+    for (int k = 0; k < known_count; k++) {
+        if (known[k].rid == rid) return 1;
+    }
+    return 0;
+}
+
+// A group that is not in the inventory but is named like a well-known group
+// whose real SID-bearing group was found is a look-alike (-1). Groups whose
+// well-known counterpart was not found (other domain, scoped search) stay
+// unknown (0) and fall back to name matching.
 static void resolve_group_rids(ADUser *user, const WellKnownGroup *known, int known_count) {
     if (known_count == 0 || user->group_count == 0) return;
     user->group_rids = calloc((size_t)user->group_count, sizeof(int));
     if (!user->group_rids) return;
     for (int i = 0; i < user->group_count; i++) {
-        user->group_rids[i] = -1;
         char *norm = normalize_dn(user->groups[i]);
-        if (!norm) continue;
-        for (int k = 0; k < known_count; k++) {
-            if (strcasecmp(norm, known[k].dn) == 0) {
-                user->group_rids[i] = known[k].rid;
+        if (norm) {
+            for (int k = 0; k < known_count; k++) {
+                if (strcasecmp(norm, known[k].dn) == 0) {
+                    user->group_rids[i] = known[k].rid;
+                    break;
+                }
+            }
+            free(norm);
+        }
+        if (user->group_rids[i] != 0) continue;
+
+        char *cn = group_cn_from_dn(user->groups[i]);
+        if (!cn) continue;
+        for (size_t p = 0; p < PRIVILEGED_GROUP_COUNT; p++) {
+            if (privileged_groups[p].rid > 0 &&
+                strcasecmp(cn, privileged_groups[p].name) == 0 &&
+                inventory_has_rid(known, known_count, privileged_groups[p].rid)) {
+                user->group_rids[i] = -1;
                 break;
             }
         }
-        free(norm);
+        free(cn);
     }
 }
 

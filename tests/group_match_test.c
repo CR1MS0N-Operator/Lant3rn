@@ -2,8 +2,6 @@
 // Includes ldap.c directly so the static SID/DN helpers can be exercised.
 #include "../src/ldap.c"
 
-static int failures = 0;
-
 #define CHECK(cond, msg) do { \
     if (!(cond)) { fprintf(stderr, "FAIL: %s\n", msg); failures++; } \
 } while (0)
@@ -46,6 +44,7 @@ static struct berval *make_sid(unsigned char *buf, const uint32_t *subs, int n) 
 }
 
 int main(void) {
+    int failures = 0;
     ADUser u;
 
     u = analyze_one("CN=Staff,OU=Service Accounts,DC=corp,DC=local", 0);
@@ -142,6 +141,29 @@ int main(void) {
                                            "CN=Staff,OU=Service Accounts,DC=corp,DC=local") == 0,
           "set_member_of display string");
     ADUser_free(&u);
+
+    WellKnownGroup known[1];
+    known[0].dn = normalize_dn("CN=Domain Admins,CN=Users,DC=corp,DC=local");
+    known[0].rid = 512;
+    const char *inv[] = {
+        "cn=domain admins, cn=users, dc=corp, dc=local",
+        "CN=Domain Admins,OU=Fake,DC=corp,DC=local",
+        "CN=Enterprise Admins,CN=Users,DC=root,DC=local",
+        "CN=Staff,OU=Groups,DC=corp,DC=local",
+    };
+    memset(&u, 0, sizeof(u));
+    u.groups = calloc(4, sizeof(char *));
+    for (int i = 0; i < 4; i++) u.groups[i] = strdup(inv[i]);
+    u.group_count = 4;
+    resolve_group_rids(&u, known, 1);
+    CHECK(u.group_rids && u.group_rids[0] == 512, "inventory DN matches after normalization");
+    CHECK(u.group_rids && u.group_rids[1] == -1, "same-named group outside inventory is a look-alike");
+    CHECK(u.group_rids && u.group_rids[2] == 0, "group missing from a partial inventory stays unknown");
+    CHECK(u.group_rids && u.group_rids[3] == 0, "ordinary group stays unknown");
+    analyze_user_permissions(&u);
+    CHECK(u.perms.isAdmin && u.risk == 80, "real DA plus name-matched EA, look-alike ignored");
+    ADUser_free(&u);
+    free(known[0].dn);
 
     unsigned char buf[64];
     uint32_t builtin_admins[] = {32, 544};
