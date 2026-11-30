@@ -594,7 +594,8 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
                     if (!users[i].username) {  // Only set if not already set
                         users[i].username = strndup(vals[0]->bv_val, vals[0]->bv_len);
                     }
-                } else if (strcasecmp(attr, "memberOf") == 0) {
+                } else if (strcasecmp(attr, "memberOf") == 0 ||
+                           strncasecmp(attr, "memberOf;range=", 15) == 0) {
                     if (!users[i].groups) {
                         set_member_of(&users[i], vals);
                     }
