@@ -55,6 +55,23 @@ static void assert_matching_dn_fragments_retain_weights(void) {
     ADUser_free(&user);
 }
 
+static void assert_memberof_range_parsing(void) {
+    long next_low = -1;
+    int has_more = -1;
+
+    assert(ldap_parse_memberof_range("memberOf;range=0-1499", &next_low, &has_more) == 1);
+    assert(next_low == 1500);
+    assert(has_more == 1);
+
+    next_low = -1;
+    has_more = -1;
+    assert(ldap_parse_memberof_range("memberof;range=1500-*", &next_low, &has_more) == 1);
+    assert(has_more == 0);
+
+    assert(ldap_parse_memberof_range("memberOf", &next_low, &has_more) == 0);
+    assert(ldap_parse_memberof_range("primaryGroupID", &next_low, &has_more) == 0);
+}
+
 int main(void) {
     char *ordinary_first[] = {
         "CN=Ordinary Users,OU=Groups,DC=example,DC=com",
@@ -69,6 +86,7 @@ int main(void) {
     assert_admin_in_any_memberof_order(admin_first);
     assert_secret_keywords_do_not_span_dn_components();
     assert_matching_dn_fragments_retain_weights();
+    assert_memberof_range_parsing();
 
     ADUser primary_admin = {0};
     primary_admin.primaryGroupID = 512;

@@ -243,6 +243,97 @@ void analyze_user_permissions(ADUser *user) {
     }
 }
 
+int ldap_parse_memberof_range(const char *attr, long *next_low, int *has_more) {
+    static const char prefix[] = "memberOf;range=";
+    size_t prefix_len = sizeof(prefix) - 1;
+    if (strncasecmp(attr, prefix, prefix_len) != 0) return 0;
+
+    const char *range = attr + prefix_len;
+    char *end = NULL;
+    long low = strtol(range, &end, 10);
+    if (end == range || *end != '-' || low < 0) return -1;
+
+    const char *high_text = end + 1;
+    if (high_text[0] == '*' && high_text[1] == '\0') {
+        *has_more = 0;
+        return 1;
+    }
+
+    long high = strtol(high_text, &end, 10);
+    if (end == high_text || *end != '\0' || high < low || high == LONG_MAX) return -1;
+
+    *next_low = high + 1;
+    *has_more = 1;
+    return 1;
+}
+
+static void collect_memberof_values(ADUser *user, struct berval **vals) {
+    if (ADUser_collect_groups(user, vals) != 0) {
+        log_error("Memory allocation failed for group membership.");
+    }
+}
+
+static void fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_low, ADUser *user) {
+    for (int attempts = 0; attempts < 128; attempts++) {
+        char range_attr[64];
+        snprintf(range_attr, sizeof(range_attr), "memberOf;range=%ld-*", next_low);
+        char *range_attrs[] = {range_attr, NULL};
+        LDAPMessage *range_result = NULL;
+
+        int rc = ldap_search_ext_s(ld,
+                                   dn,
+                                   LDAP_SCOPE_BASE,
+                                   "(objectClass=*)",
+                                   range_attrs,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   NULL,
+                                   LDAP_NO_LIMIT,
+                                   &range_result);
+        if (rc != LDAP_SUCCESS) {
+            log_error("LDAP ranged memberOf search failed: %s", ldap_err2string(rc));
+            if (range_result) ldap_msgfree(range_result);
+            return;
+        }
+
+        LDAPMessage *range_entry = ldap_first_entry(ld, range_result);
+        int found_range = 0;
+        int complete = 0;
+        long following_low = -1;
+
+        if (range_entry) {
+            BerElement *ber = NULL;
+            for (char *attr = ldap_first_attribute(ld, range_entry, &ber);
+                 attr != NULL;
+                 attr = ldap_next_attribute(ld, range_entry, ber)) {
+                long candidate_low = -1;
+                int more = 0;
+                if (ldap_parse_memberof_range(attr, &candidate_low, &more) == 1) {
+                    struct berval **vals = ldap_get_values_len(ld, range_entry, attr);
+                    collect_memberof_values(user, vals);
+                    if (vals) ldap_value_free_len(vals);
+                    found_range = 1;
+                    complete = !more;
+                    following_low = candidate_low;
+                }
+                ldap_memfree(attr);
+            }
+            if (ber) ber_free(ber, 0);
+        }
+        ldap_msgfree(range_result);
+
+        if (!found_range || complete) return;
+        if (following_low <= next_low) {
+            log_error("LDAP ranged memberOf search did not advance; stopping retrieval.");
+            return;
+        }
+        next_low = following_low;
+    }
+
+    log_error("LDAP ranged memberOf retrieval exceeded the safety limit.");
+}
+
 ADUser *fetch_real_users(const Config *config, int *count_out) {
     LDAP *ld = NULL;
     LDAPMessage *result = NULL, *entry = NULL;
@@ -367,6 +458,8 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
 
         BerElement *ber = NULL;
         char *attr;
+        int memberof_has_more = 0;
+        long memberof_next_low = -1;
 
         for (attr = ldap_first_attribute(ld, entry, &ber);
              attr != NULL;
@@ -384,9 +477,9 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
                         users[i].username = strndup(vals[0]->bv_val, vals[0]->bv_len);
                     }
                 } else if (strcasecmp(attr, "memberOf") == 0) {
-                    if (ADUser_collect_groups(&users[i], vals) != 0) {
-                        log_error("Memory allocation failed for group membership.");
-                    }
+                    collect_memberof_values(&users[i], vals);
+                } else if (ldap_parse_memberof_range(attr, &memberof_next_low, &memberof_has_more) == 1) {
+                    collect_memberof_values(&users[i], vals);
                 } else if (strcasecmp(attr, "primaryGroupID") == 0) {
                     char rid_buf[32];
                     if (vals[0]->bv_len < sizeof(rid_buf)) {
@@ -409,7 +502,11 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         if (ber) {
             ber_free(ber, 0);
         }
-        
+
+        if (memberof_has_more && users[i].dn) {
+            fetch_remaining_memberof_ranges(ld, users[i].dn, memberof_next_low, &users[i]);
+        }
+
         // Analyze user permissions based on group memberships
         analyze_user_permissions(&users[i]);
     }
