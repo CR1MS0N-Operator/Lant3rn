@@ -9,9 +9,24 @@ static const char* safe_str(const char* s) {
     return (s && strlen(s) > 0) ? s : "N/A";
 }
 
+static int csv_is_formula_trigger(char c) {
+    return c == '=' || c == '+' || c == '-' || c == '@' || c == '\t' || c == '\r';
+}
+
+static int csv_is_whitespace(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
+}
+
 static int csv_needs_formula_escape(const char *s) {
-    return s[0] == '=' || s[0] == '+' || s[0] == '-' || s[0] == '@' ||
-           s[0] == '\t' || s[0] == '\r';
+    const char *first_nonspace = s;
+
+    if (csv_is_formula_trigger(s[0])) {
+        return 1;
+    }
+    while (csv_is_whitespace(*first_nonspace)) {
+        first_nonspace++;
+    }
+    return csv_is_formula_trigger(*first_nonspace);
 }
 
 static void write_csv_field(FILE *fp, const char *value) {
