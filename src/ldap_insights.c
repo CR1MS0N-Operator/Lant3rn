@@ -1,4 +1,5 @@
 #include "ldap_insights.h"
+#include "term_escape.h"
 #include <ctype.h>
 #include <errno.h>
 #include <json-c/json.h>
@@ -428,12 +429,17 @@ int ldap_alerts_recent_output(ADUser *users, int count, int json_output) {
             json_object_object_get_ex(item, "severity", &severity);
             json_object_object_get_ex(item, "time", &time);
             json_object_object_get_ex(item, "user", &user);
-            printf("- %s [%s] %s (%s) user=%s\n",
-                   id ? json_object_get_string(id) : "N/A",
-                   severity ? json_object_get_string(severity) : "N/A",
-                   type ? json_object_get_string(type) : "N/A",
-                   time ? json_object_get_string(time) : "N/A",
-                   user ? json_object_get_string(user) : "N/A");
+            printf("- ");
+            term_fputs(stdout, id ? json_object_get_string(id) : "N/A");
+            printf(" [");
+            term_fputs(stdout, severity ? json_object_get_string(severity) : "N/A");
+            printf("] ");
+            term_fputs(stdout, type ? json_object_get_string(type) : "N/A");
+            printf(" (");
+            term_fputs(stdout, time ? json_object_get_string(time) : "N/A");
+            printf(") user=");
+            term_fputs(stdout, user ? json_object_get_string(user) : "N/A");
+            printf("\n");
         }
     }
 
