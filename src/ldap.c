@@ -481,8 +481,7 @@ static void set_member_of(ADUser *user, struct berval **vals) {
     }
 }
 
-static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user,
-                             const WellKnownGroup *known, int known_count) {
+static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
     char *dn = ldap_get_dn(ld, entry);
     if (dn) {
         user->dn = strdup(dn);
@@ -524,13 +523,10 @@ static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user,
         ber_free(ber, 0);
     }
     
-    resolve_group_rids(ld, user, known, known_count);
-    analyze_user_permissions(user);
 }
 
 static int append_page_entries(LDAP *ld, LDAPMessage *result,
-                               ADUser **users, int *count, int *cap,
-                               const WellKnownGroup *known, int known_count) {
+                               ADUser **users, int *count, int *cap) {
     LDAPMessage *entry;
 
     for (entry = ldap_first_entry(ld, result);
@@ -547,7 +543,7 @@ static int append_page_entries(LDAP *ld, LDAPMessage *result,
             *users = grown;
             *cap = new_cap;
         }
-        parse_user_entry(ld, entry, &(*users)[*count], known, known_count);
+        parse_user_entry(ld, entry, &(*users)[*count]);
         (*count)++;
     }
     return 0;
@@ -621,8 +617,6 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
     int cap = 0;
     int skipped_refs = 0;
     struct berval *cookie = NULL;
-    WellKnownGroup *known_groups = NULL;
-    int known_count = load_well_known_groups(ld, config->base_dn, &known_groups);
 
     do {
         LDAPControl *page_ctrl = NULL;
@@ -670,8 +664,7 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         int refs = ldap_count_references(ld, result);
         if (refs > 0) skipped_refs += refs;
 
-        if (append_page_entries(ld, result, &users, &num_entries, &cap,
-                                known_groups, known_count) != 0) {
+        if (append_page_entries(ld, result, &users, &num_entries, &cap) != 0) {
             ldap_controls_free(resp_ctrls);
             goto fail;
         }
@@ -704,6 +697,14 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         result = NULL;
     } while (cookie != NULL);
 
+    // Group SID reads run only after paging completes so no other operation
+    // is interleaved with the paged search on this connection.
+    WellKnownGroup *known_groups = NULL;
+    int known_count = load_well_known_groups(ld, config->base_dn, &known_groups);
+    for (int i = 0; i < num_entries; i++) {
+        resolve_group_rids(ld, &users[i], known_groups, known_count);
+        analyze_user_permissions(&users[i]);
+    }
     well_known_groups_free(known_groups, known_count);
     ldap_unbind_ext_s(ld, NULL, NULL);
 
@@ -725,7 +726,6 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
 fail:
     ber_bvfree(cookie);
     ldap_msgfree(result);
-    well_known_groups_free(known_groups, known_count);
     ldap_unbind_ext_s(ld, NULL, NULL);
     ADUser_list_free(users, num_entries);
     return NULL;
