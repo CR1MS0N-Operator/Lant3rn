@@ -9,9 +9,13 @@ all: aclguard
 aclguard: $(OBJS)
 	$(CC) -o $@ $(OBJS) $(LDFLAGS)
 
-clean:
-	rm -f aclguard test $(OBJS)
+tests/csv_export_test: tests/csv_export_test.c src/export.c include/export.h include/types.h
+	$(CC) $(CFLAGS) -o $@ tests/csv_export_test.c src/export.c -ljson-c
 
-test: aclguard
+clean:
+	rm -f aclguard test tests/csv_export_test $(OBJS)
+
+test: aclguard tests/csv_export_test
+	./tests/csv_export_test
 	tests/smoke_test.sh
 	tests/ldap_smoke_test.sh

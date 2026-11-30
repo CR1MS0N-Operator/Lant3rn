@@ -9,6 +9,27 @@ static const char* safe_str(const char* s) {
     return (s && strlen(s) > 0) ? s : "N/A";
 }
 
+static int csv_needs_formula_escape(const char *s) {
+    return s[0] == '=' || s[0] == '+' || s[0] == '-' || s[0] == '@' ||
+           s[0] == '\t' || s[0] == '\r';
+}
+
+static void write_csv_field(FILE *fp, const char *value) {
+    const char *safe = safe_str(value);
+
+    fputc('"', fp);
+    if (csv_needs_formula_escape(safe)) {
+        fputc('\'', fp);
+    }
+    for (const char *p = safe; *p; p++) {
+        if (*p == '"') {
+            fputc('"', fp);
+        }
+        fputc(*p, fp);
+    }
+    fputc('"', fp);
+}
+
 void export_to_csv(const char *filename, ADUser *users, int count) {
     FILE *fp = fopen(filename, "w");
     if (!fp) {
@@ -18,11 +39,14 @@ void export_to_csv(const char *filename, ADUser *users, int count) {
 
     fprintf(fp, "Username,CN,Email,Groups,IsAdmin,CanResetPass,CanModifyACL,CanDelegate,HasServiceAcct,CanReadSecrets,CanWriteSecrets,Risk,MITRE_Attack_ID,MITRE_Attack_Name\n");
     for (int i = 0; i < count; i++) {
-        fprintf(fp, "%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s\n",
-                safe_str(users[i].username),
-                safe_str(users[i].cn),
-                safe_str(users[i].mail),
-                safe_str(users[i].memberOf),
+        write_csv_field(fp, users[i].username);
+        fputc(',', fp);
+        write_csv_field(fp, users[i].cn);
+        fputc(',', fp);
+        write_csv_field(fp, users[i].mail);
+        fputc(',', fp);
+        write_csv_field(fp, users[i].memberOf);
+        fprintf(fp, ",%d,%d,%d,%d,%d,%d,%d,%d,",
                 users[i].perms.isAdmin,
                 users[i].perms.canResetPasswords,
                 users[i].perms.canModifyACLs,
@@ -30,9 +54,11 @@ void export_to_csv(const char *filename, ADUser *users, int count) {
                 users[i].perms.hasServiceAcct,
                 users[i].perms.canReadSecrets,
                 users[i].perms.canWriteSecrets,
-                users[i].risk,
-                safe_str(users[i].mitre_attack),
-                safe_str(users[i].mitre_name));
+                users[i].risk);
+        write_csv_field(fp, users[i].mitre_attack);
+        fputc(',', fp);
+        write_csv_field(fp, users[i].mitre_name);
+        fputc('\n', fp);
     }
 
     fclose(fp);
