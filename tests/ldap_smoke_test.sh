@@ -14,6 +14,8 @@ echo "[*] Running LDAP status..."
 
 echo "[*] Running LDAP alerts..."
 ./aclguard alerts --recent --json | grep -q '"summary"'
+OUT="$(./aclguard alerts --recent)"
+grep -q '^Recent Alerts$' <<<"$OUT"
 
 echo "[*] Running LDAP correlate..."
 ./aclguard correlate --attack kerberoasting --json | grep -q '"summary"'
