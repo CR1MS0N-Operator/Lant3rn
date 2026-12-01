@@ -67,6 +67,7 @@ Use a least-privilege, read-only bind account only in an authorized, trusted lab
 | Start here | What you will find |
 | --- | --- |
 | [Usage guide](docs/USAGE.md) | Installation, CLI, configuration, exports, ATT&CK mappings |
+| [GOAD lab runbook](docs/GOAD_LAB.md) | Disposable Active Directory lab for live LDAP testing |
 | [Architecture](ARCHITECTURE.md) | Current C implementation and the separately marked Go target |
 | [Contributing](CONTRIBUTING.md) | Development conventions and contribution workflow |
 | [Changelog](CHANGELOG.md) | Recorded release history |
