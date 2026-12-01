@@ -123,6 +123,62 @@ void ADUser_list_free(ADUser *users, int count) {
     free(users);
 }
 
+#define UAC_WORKSTATION_TRUST_ACCOUNT 0x1000UL
+
+static int berval_equals_ci(const struct berval *value, const char *text) {
+    if (!value || !value->bv_val || !text) return 0;
+    size_t len = strlen(text);
+    return value->bv_len == len && strncasecmp(value->bv_val, text, len) == 0;
+}
+
+static unsigned long parse_uac(const struct berval *value) {
+    if (!value || !value->bv_val || value->bv_len == 0 || value->bv_len >= 32) return 0;
+    char buf[32];
+    memcpy(buf, value->bv_val, value->bv_len);
+    buf[value->bv_len] = '\0';
+    return strtoul(buf, NULL, 10);
+}
+
+void ADUser_apply_ldap_attribute(ADUser *user, const char *attr, struct berval **vals) {
+    if (!user || !attr || !vals || !vals[0]) return;
+
+    if (strcasecmp(attr, "cn") == 0) {
+        user->cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
+    } else if (strcasecmp(attr, "mail") == 0) {
+        user->mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
+    } else if (strcasecmp(attr, "sAMAccountName") == 0 || strcasecmp(attr, "uid") == 0) {
+        // Use sAMAccountName for AD or uid for OpenLDAP
+        if (!user->username) {
+            user->username = strndup(vals[0]->bv_val, vals[0]->bv_len);
+        }
+    } else if (strcasecmp(attr, "servicePrincipalName") == 0) {
+        user->has_spn = 1;
+    } else if (strcasecmp(attr, "userAccountControl") == 0) {
+        user->user_account_control = parse_uac(vals[0]);
+        if (user->user_account_control & UAC_WORKSTATION_TRUST_ACCOUNT) {
+            user->is_computer = 1;
+        }
+    } else if (strcasecmp(attr, "objectClass") == 0) {
+        for (int j = 0; vals[j]; j++) {
+            if (berval_equals_ci(vals[j], "computer")) {
+                user->is_computer = 1;
+                break;
+            }
+        }
+    } else if (strcasecmp(attr, "primaryGroupID") == 0) {
+        char rid_buf[32];
+        if (vals[0]->bv_len < sizeof(rid_buf)) {
+            memcpy(rid_buf, vals[0]->bv_val, vals[0]->bv_len);
+            rid_buf[vals[0]->bv_len] = '\0';
+            char *end = NULL;
+            long rid = strtol(rid_buf, &end, 10);
+            if (end != rid_buf && *end == '\0' && rid >= 0 && rid <= INT_MAX) {
+                user->primaryGroupID = (int)rid;
+            }
+        }
+    }
+}
+
 // Returns the unescaped value of the first RDN's CN, or NULL if the DN does
 // not parse or does not start with CN=.
 static char *group_cn_from_dn(const char *dn) {
@@ -673,30 +729,12 @@ static int parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
         if (memberof_continuation == -1) memberof_range_invalid = 1;
 
         if (vals && vals[0]) {
-            if (strcasecmp(attr, "cn") == 0) {
-                user->cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
-            } else if (strcasecmp(attr, "mail") == 0) {
-                user->mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
-            } else if (strcasecmp(attr, "sAMAccountName") == 0 || strcasecmp(attr, "uid") == 0) {
-                // Use sAMAccountName for AD or uid for OpenLDAP
-                if (!user->username) {  // Only set if not already set
-                    user->username = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                }
-            } else if (strcasecmp(attr, "memberOf") == 0) {
+            if (strcasecmp(attr, "memberOf") == 0) {
                 if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
             } else if (memberof_continuation == 1) {
                 if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
-            } else if (strcasecmp(attr, "primaryGroupID") == 0) {
-                char rid_buf[32];
-                if (vals[0]->bv_len < sizeof(rid_buf)) {
-                    memcpy(rid_buf, vals[0]->bv_val, vals[0]->bv_len);
-                    rid_buf[vals[0]->bv_len] = '\0';
-                    char *end = NULL;
-                    long rid = strtol(rid_buf, &end, 10);
-                    if (end != rid_buf && *end == '\0' && rid >= 0 && rid <= INT_MAX) {
-                        user->primaryGroupID = (int)rid;
-                    }
-                }
+            } else {
+                ADUser_apply_ldap_attribute(user, attr, vals);
             }
         }
         if (vals) {
@@ -758,7 +796,7 @@ static int append_page_entries(LDAP *ld, LDAPMessage *result,
 ADUser *fetch_real_users(const Config *config, int *count_out) {
     LDAP *ld = NULL;
     LDAPMessage *result = NULL;
-    char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", "primaryGroupID", NULL};
+    char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", "primaryGroupID", "servicePrincipalName", "userAccountControl", "objectClass", NULL};
     int rc;
 
     *count_out = 0;

@@ -1,11 +1,11 @@
 #include "ldap_insights.h"
 #include "term_escape.h"
-#include <ctype.h>
 #include <errno.h>
 #include <json-c/json.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 typedef struct {
@@ -41,27 +41,6 @@ static void list_free(StringList *list) {
     list->items = NULL;
     list->count = 0;
     list->cap = 0;
-}
-
-static int ci_contains(const char *haystack, const char *needle) {
-    if (!haystack || !needle) return 0;
-    size_t hlen = strlen(haystack);
-    size_t nlen = strlen(needle);
-    if (nlen == 0 || hlen < nlen) return 0;
-    for (size_t i = 0; i <= hlen - nlen; i++) {
-        size_t j = 0;
-        while (j < nlen && tolower((unsigned char)haystack[i + j]) == tolower((unsigned char)needle[j])) {
-            j++;
-        }
-        if (j == nlen) return 1;
-    }
-    return 0;
-}
-
-static int starts_with_ci(const char *str, const char *prefix) {
-    if (!str || !prefix) return 0;
-    size_t len = strlen(prefix);
-    return strncasecmp(str, prefix, len) == 0;
 }
 
 static const char *user_key(const ADUser *u) {
@@ -158,17 +137,15 @@ static struct json_object *build_alerts(ADUser *users,
         const char *username = u->username ? u->username : "unknown";
         int groups = u->memberOfCount;
 
-        int is_service = u->perms.hasServiceAcct ||
-                         starts_with_ci(username, "svc") ||
-                         ci_contains(username, "service");
+        int is_kerberoastable = u->has_spn && !u->is_computer;
         int is_privileged = u->perms.isAdmin || u->perms.isPrivileged;
         int is_enum = groups >= 10;
 
-        if (is_service) {
+        if (is_kerberoastable) {
             char id[32];
             snprintf(id, sizeof(id), "AL-LDAP-%04d", alert_index++);
             const char *sev = u->risk >= 60 ? "critical" : "high";
-            add_alert(recent, counts, id, "Kerberoasting", sev, time_buf, username, "ldap", "Service account shows elevated risk for ticket abuse.");
+            add_alert(recent, counts, id, "Kerberoasting", sev, time_buf, username, "ldap", "User account has a service principal name and can be Kerberoasted.");
             list_push(kerb_ids, id);
         }
 
@@ -240,7 +217,7 @@ static struct json_object *build_incidents(StringList *kerb_ids,
     if (kerb_ids->count > 0) {
         struct json_object *inc = json_object_new_object();
         json_object_object_add(inc, "id", json_object_new_string("INC-LDAP-0001"));
-        json_object_object_add(inc, "title", json_object_new_string("Suspicious Service Ticket Burst"));
+        json_object_object_add(inc, "title", json_object_new_string("Kerberoastable User Account Exposure"));
         json_object_object_add(inc, "status", json_object_new_string("open"));
         json_object_object_add(inc, "severity", json_object_new_string("high"));
         json_object_object_add(inc, "started", json_object_new_string(time_buf));
@@ -253,8 +230,8 @@ static struct json_object *build_incidents(StringList *kerb_ids,
         json_object_object_add(inc, "related_alerts", related);
 
         struct json_object *findings = json_object_new_array();
-        json_object_array_add(findings, json_object_new_string("Service accounts flagged with elevated ticket abuse risk."));
-        json_object_array_add(findings, json_object_new_string("Kerberos-related groups detected in memberships."));
+        json_object_array_add(findings, json_object_new_string("User accounts with service principal names were identified."));
+        json_object_array_add(findings, json_object_new_string("Kerberoastable user accounts are exposed to offline ticket cracking."));
         json_object_object_add(inc, "findings", findings);
 
         struct json_object *reco = json_object_new_array();
@@ -270,11 +247,11 @@ static struct json_object *build_incidents(StringList *kerb_ids,
         json_object_object_add(corr, "incident_id", json_object_new_string("INC-LDAP-0001"));
         json_object_object_add(corr, "confidence", json_object_new_double(0.85));
         struct json_object *signals = json_object_new_array();
-        json_object_array_add(signals, json_object_new_string("Service account membership"));
-        json_object_array_add(signals, json_object_new_string("Elevated risk score"));
+        json_object_array_add(signals, json_object_new_string("servicePrincipalName present on user account"));
+        json_object_array_add(signals, json_object_new_string("Computer accounts excluded by objectClass and account type"));
         json_object_object_add(corr, "signals", signals);
         json_object_object_add(corr, "impact", json_object_new_string("Potential credential exposure"));
-        json_object_object_add(corr, "summary", json_object_new_string("Service accounts show patterns consistent with kerberoasting risk."));
+        json_object_object_add(corr, "summary", json_object_new_string("User accounts with service principal names are Kerberoastable."));
         json_object_array_add(correlations, corr);
     }
 

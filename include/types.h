@@ -12,6 +12,9 @@ typedef struct {
     int *group_rids;     // Per-group well-known RID (>0), look-alike (-1), unknown (0); may be NULL
     int memberOfCount;
     int primaryGroupID;  // Active Directory primary group RID, -1 when unknown
+    int has_spn;      // servicePrincipalName is present
+    int is_computer;  // Computer account evidence from objectClass/UAC
+    unsigned long user_account_control; // AD userAccountControl flags
     
     // Permission flags (1 = has permission, 0 = no permission)
     struct {

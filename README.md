@@ -20,7 +20,7 @@ This repository ships **ACLGuard, C v2.0.0 “Purple”**. **Lantern** is the co
 | --- | --- |
 | Read-only LDAP user, direct/ranged group enumeration, and privileged primary-group RID scoring | Go CLI and interactive TUI |
 | Group-name permission heuristics and weighted risk scores | Raw DACL/ACE parsing and effective-rights analysis |
-| ATT&CK mapping, CLI JSON, legacy JSON/CSV export | Queryable permission graph and transitive paths |
+| ATT&CK mapping, CLI JSON, legacy JSON/CSV export with RFC 4180 quoting | Queryable permission graph and transitive paths |
 | Offline mock fixtures and shell smoke tests | Static binary and downstream integration contracts |
 
 The C build links OpenLDAP and JSON-C. It is not the planned static Go binary described in the [target architecture](ARCHITECTURE.md#2-lantern-go-target).
@@ -50,11 +50,11 @@ For package installation, directory configuration, output examples, and the full
 make test
 ```
 
-The live LDAP smoke test skips when directory credentials are absent. The offline test requires Python 3 and runs the bundled alert simulation, which can update mock fixtures.
+`make test` runs the CSV export, terminal-escape, `memberOf`, and LDAP-insights regression tests plus the offline smoke test before the live LDAP smoke test. The live test skips when directory credentials are absent. The offline test requires Python 3 and runs the bundled alert simulation, which can update mock fixtures.
 
 ## Read the findings, know the boundary
 
-ACLGuard highlights group-name signals for admin membership, password resets, ACL modification, delegation, service accounts, and secret access. These are **review leads, not proof of effective permissions or exploitable paths**.
+ACLGuard highlights group-name signals for admin membership, password resets, ACL modification, delegation, service accounts, and secret access. These are **review leads, not proof of effective permissions or exploitable paths**. Live Kerberoasting alerts use stronger directory evidence: a non-computer account must have `servicePrincipalName`.
 
 - Direct and primary group memberships only; no nested-group or cross-domain path resolution.
 - No raw ACE parsing, Entra ID support, or automatic remediation.
@@ -67,6 +67,7 @@ Use a least-privilege, read-only bind account only in an authorized, trusted lab
 | Start here | What you will find |
 | --- | --- |
 | [Usage guide](docs/USAGE.md) | Installation, CLI, configuration, exports, ATT&CK mappings |
+| [GOAD lab runbook](docs/GOAD_LAB.md) | Disposable Active Directory lab for live LDAP testing |
 | [Architecture](ARCHITECTURE.md) | Current C implementation and the separately marked Go target |
 | [Contributing](CONTRIBUTING.md) | Development conventions and contribution workflow |
 | [Changelog](CHANGELOG.md) | Recorded release history |

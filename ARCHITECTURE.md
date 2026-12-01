@@ -21,9 +21,10 @@ src/
 ├── ldap.c              # LDAP connectivity, user enumeration, permission analysis
 ├── ldap_insights.c     # Subcommand output: status, alerts, correlate, analyze, metrics
 ├── config.c            # Environment-variable configuration
-├── export.c            # CSV/JSON export
+├── export.c            # JSON export and CSV with RFC 4180 quoting
 ├── error_handler.c     # Centralized error handling
-└── mock.c              # Offline mock data for --mock mode
+├── mock.c              # Offline mock data for --mock mode
+└── term_escape.c       # Terminal output escaping
 
 include/
 ├── types.h             # ADUser struct, permission flags, MITRE fields
@@ -32,9 +33,10 @@ include/
 ├── export.h            # Export declarations
 ├── error_handler.h     # Error declarations
 ├── ldap_insights.h     # Subcommand output declarations
-└── mock.h              # Mock data declarations
+├── mock.h              # Mock data declarations
+└── term_escape.h       # Terminal escaping declarations
 
-tests/                  # smoke_test.sh (mock), ldap_smoke_test.sh (live), test_runner
+tests/                  # csv_export_test, term_escape_test, test_memberof, ldap_insights_regression, smoke tests, test_runner
 scripts/                # demo_mock.sh, simulate_kerberoasting.py
 data/mock/              # Mock fixtures
 ```
@@ -65,6 +67,9 @@ typedef struct {
     int *group_rids;  // Per-group well-known RID (>0), look-alike (-1), unknown (0); may be NULL
     int memberOfCount;
     int primaryGroupID;  // AD primary group RID, -1 when unknown
+    int has_spn;      // servicePrincipalName is present
+    int is_computer;  // Computer account evidence from objectClass/UAC
+    unsigned long user_account_control; // AD userAccountControl flags
 
     struct {
         int isAdmin;           // Domain/Enterprise Admin membership
@@ -87,9 +92,11 @@ typedef struct {
 
 Analysis is **group-membership based**: permission flags derive from matching every collected `memberOf` DN against known high-risk groups and from mapping well-known privileged `primaryGroupID` RIDs, then a weighted risk score is computed (admin +40, write secrets +35, delegation +30, password reset +25, read secrets +20, ACL modify +20, service account +15; capped at 100). No raw DACL/ACE parsing. Direct memberships only — no transitive resolution.
 
+Live alert detectors use separate evidence rules. Kerberoasting alerts require `servicePrincipalName` on a non-computer account; computer accounts are identified from `objectClass` and `userAccountControl`. The LDAP enumeration detector counts returned `memberOf` values rather than commas inside group DNs.
+
 ### 1.5 Build
 
-`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs both smoke scripts).
+`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV, terminal-escape, `memberOf`, and LDAP-insights regression tests plus both smoke scripts).
 
 ---
 
