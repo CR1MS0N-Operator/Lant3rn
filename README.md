@@ -54,7 +54,7 @@ The live LDAP smoke test skips when directory credentials are absent. The offlin
 
 ## Read the findings, know the boundary
 
-ACLGuard highlights group-name signals for admin membership, password resets, ACL modification, delegation, service accounts, and secret access. These are **review leads, not proof of effective permissions or exploitable paths**.
+ACLGuard highlights group-name signals for admin membership, password resets, ACL modification, delegation, service accounts, and secret access. These are **review leads, not proof of effective permissions or exploitable paths**. Live Kerberoasting alerts use stronger directory evidence: a non-computer account must have `servicePrincipalName`.
 
 - Direct and primary group memberships only; no nested-group or cross-domain path resolution.
 - No raw ACE parsing, Entra ID support, or automatic remediation.

@@ -9,6 +9,9 @@ struct berval;
 // Copy every value of a multi-valued group attribute into the user model
 int ADUser_collect_groups(ADUser *user, struct berval **vals);
 
+// Apply one non-range LDAP account attribute to a user record
+void ADUser_apply_ldap_attribute(ADUser *user, const char *attr, struct berval **vals);
+
 // Parse an Active Directory ranged memberOf attribute description
 int ldap_parse_memberof_range(const char *attr, long *range_low, long *next_low, int *has_more);
 
