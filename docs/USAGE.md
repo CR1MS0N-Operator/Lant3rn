@@ -108,7 +108,7 @@ export ACLGUARD_BIND_PW
 unset ACLGUARD_BIND_PW
 ```
 
-The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups` as an array of DNs, `primaryGroupID`), permission flags, a risk score, and ATT&CK identifiers. The CSV export has corresponding columns, but the current writer does **not** quote or escape delimiters. Group DNs commonly contain commas; prefer JSON when field boundaries matter. Do not assume live runs are byte-identical: scan timestamps and timings can vary.
+The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups` as an array of DNs, `primaryGroupID`), permission flags, a risk score, and ATT&CK identifiers. The CSV export has corresponding columns, joins group DNs with semicolons, and quotes text fields as RFC 4180 describes, so embedded commas, quotes, and line breaks stay inside their cells. Values that could be interpreted as spreadsheet formulas are prefixed with a single quote; plain CSV readers retain that protective apostrophe as part of the value, so prefer JSON for exact automation input. Do not assume live runs are byte-identical: scan timestamps and timings can vary.
 
 Text (non-`--json`) output escapes control characters in directory-derived and external-alert fields before printing: a value containing an ESC byte appears as the literal text `\x1b`. Backslashes are not escaped, so a value that literally contains `\x1b` looks the same; use `--json` (for example `alerts --recent --json`) or the legacy JSON export for user records when you need exact values; both are written unchanged.
 
@@ -136,6 +136,6 @@ These are the tool's existing mappings, not confirmation of exploitability. Dire
 make test
 ```
 
-This runs the offline smoke test and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
+This runs the CSV export, terminal-escape, `memberOf`, and LDAP-insights regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
 
 For development conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md). For future graph and integration work, see [ARCHITECTURE.md](../ARCHITECTURE.md) and [integration targets](INTEGRATIONS.md).

@@ -21,9 +21,10 @@ src/
 ├── ldap.c              # LDAP connectivity, user enumeration, permission analysis
 ├── ldap_insights.c     # Subcommand output: status, alerts, correlate, analyze, metrics
 ├── config.c            # Environment-variable configuration
-├── export.c            # CSV/JSON export
+├── export.c            # JSON export and CSV with RFC 4180 quoting
 ├── error_handler.c     # Centralized error handling
-└── mock.c              # Offline mock data for --mock mode
+├── mock.c              # Offline mock data for --mock mode
+└── term_escape.c       # Terminal output escaping
 
 include/
 ├── types.h             # ADUser struct, permission flags, MITRE fields
@@ -32,9 +33,10 @@ include/
 ├── export.h            # Export declarations
 ├── error_handler.h     # Error declarations
 ├── ldap_insights.h     # Subcommand output declarations
-└── mock.h              # Mock data declarations
+├── mock.h              # Mock data declarations
+└── term_escape.h       # Terminal escaping declarations
 
-tests/                  # smoke_test.sh (mock), ldap_smoke_test.sh (live), test_runner
+tests/                  # csv_export_test, term_escape_test, test_memberof, ldap_insights_regression, smoke tests, test_runner
 scripts/                # demo_mock.sh, simulate_kerberoasting.py
 data/mock/              # Mock fixtures
 ```
@@ -93,7 +95,7 @@ Live alert detectors use separate evidence rules. Kerberoasting alerts require `
 
 ### 1.5 Build
 
-`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs both smoke scripts).
+`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV, terminal-escape, `memberOf`, and LDAP-insights regression tests plus both smoke scripts).
 
 ---
 
