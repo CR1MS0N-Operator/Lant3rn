@@ -134,6 +134,6 @@ These are the tool's existing mappings, not confirmation of exploitability. Dire
 make test
 ```
 
-This runs the CSV export and `memberOf` regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
+This runs the CSV export, terminal-escape, and `memberOf` regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
 
 For development conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md). For future graph and integration work, see [ARCHITECTURE.md](../ARCHITECTURE.md) and [integration targets](INTEGRATIONS.md).
