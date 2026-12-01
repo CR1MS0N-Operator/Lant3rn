@@ -64,6 +64,7 @@ typedef struct {
     char *dn;         // Distinguished Name
     char *mail;       // Email
     char **memberOf;  // Group membership DNs
+    int *group_rids;  // Per-group well-known RID (>0), look-alike (-1), unknown (0); may be NULL
     int memberOfCount;
     int primaryGroupID;  // AD primary group RID, -1 when unknown
     int has_spn;      // servicePrincipalName is present

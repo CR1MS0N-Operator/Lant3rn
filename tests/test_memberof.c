@@ -39,7 +39,7 @@ static void assert_secret_keywords_do_not_span_dn_components(void) {
     ADUser_free(&user);
 }
 
-static void assert_matching_dn_fragments_retain_weights(void) {
+static void assert_parent_ou_does_not_add_weight(void) {
     char group[] = "CN=Domain Admins,OU=Administrators,DC=example,DC=com";
     struct berval value = {strlen(group), group};
     struct berval *vals[] = {&value, NULL};
@@ -50,7 +50,7 @@ static void assert_matching_dn_fragments_retain_weights(void) {
     analyze_user_permissions(&user);
 
     assert(user.perms.isAdmin == 1);
-    assert(user.risk >= 80);
+    assert(user.risk == 40);
 
     ADUser_free(&user);
 }
@@ -99,7 +99,7 @@ int main(void) {
     assert_admin_in_any_memberof_order(ordinary_first);
     assert_admin_in_any_memberof_order(admin_first);
     assert_secret_keywords_do_not_span_dn_components();
-    assert_matching_dn_fragments_retain_weights();
+    assert_parent_ou_does_not_add_weight();
     assert_memberof_range_parsing();
 
     ADUser primary_admin = {0};

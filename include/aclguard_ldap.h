@@ -21,4 +21,7 @@ int ldap_parse_memberof_continuation(const char *attr, long expected_low, long *
 // Fetch users from LDAP
 ADUser *fetch_real_users(const Config *config, int *count_out);
 
+// Derive permission flags, risk and MITRE mapping from user->memberOf
+void analyze_user_permissions(ADUser *user);
+
 #endif

@@ -116,9 +116,9 @@ Live LDAP alerts use directory evidence rather than account-name guesses: Kerber
 
 ## Interpret the risk score
 
-The C implementation infers permission flags by matching strings from each collected `memberOf` DN and by mapping well-known privileged `primaryGroupID` RIDs; it does not read effective ACLs. It adds weights for matching fragments and caps the total at 100. Parent OU names can therefore contribute to the score even when the group's name does not match. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
+The C implementation infers permission flags from `memberOf`; it does not read effective ACLs. Each `memberOf` value is parsed as its own DN and only the group's own CN (the first RDN) is classified, so parent OU and domain components never contribute. Well-known privileged `primaryGroupID` RIDs are also mapped. Built-in privileged groups (Domain Admins, Enterprise Admins, Schema Admins, Administrators, Group Policy Creator Owners, Domain Controllers, Key Admins, Enterprise Key Admins, Account Operators, Backup/Server/Print Operators, Power Users, Remote Desktop Users, Cert Publishers) are matched by well-known SID when the directory exposes `objectSid` and `isCriticalSystemObject` (Active Directory), so renamed or localized groups are still caught and same-named look-alikes are not. Without SIDs (for example OpenLDAP), and for DnsAdmins, which has no fixed RID, those groups are matched by exact, case-insensitive CN. The remaining signals are whole-word, case-insensitive keyword heuristics on the CN. Weights are added once per matching group and capped at 100. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
 
-| Signal | Weight per matching DN fragment | Current ATT&CK mapping |
+| Signal | Weight per matching group | Current ATT&CK mapping |
 | --- | --- | --- |
 | Admin membership | 40 | T1078.002 — Valid Accounts: Domain Accounts |
 | Write secrets | 35 | T1098 — Account Manipulation |
