@@ -112,6 +112,8 @@ The JSON export is an array containing identity fields (`username`, `cn`, `email
 
 Text (non-`--json`) output escapes control characters in directory-derived and external-alert fields before printing: a value containing an ESC byte appears as the literal text `\x1b`. Backslashes are not escaped, so a value that literally contains `\x1b` looks the same; use `--json` (for example `alerts --recent --json`) or the legacy JSON export for user records when you need exact values; both are written unchanged.
 
+Live LDAP alerts use directory evidence rather than account-name guesses: Kerberoasting alerts require a non-computer account with `servicePrincipalName`, and the enumeration detector counts `memberOf` values rather than commas inside group DNs.
+
 ## Interpret the risk score
 
 The C implementation infers permission flags by matching strings from each collected `memberOf` DN and by mapping well-known privileged `primaryGroupID` RIDs; it does not read effective ACLs. It adds weights for matching fragments and caps the total at 100. Parent OU names can therefore contribute to the score even when the group's name does not match. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.

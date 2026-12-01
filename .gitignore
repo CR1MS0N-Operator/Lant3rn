@@ -5,6 +5,7 @@ test
 tests/csv_export_test
 src/*.o
 *.o
+*.d
 
 # IDE
 .vscode/

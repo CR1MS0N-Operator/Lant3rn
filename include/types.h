@@ -11,6 +11,9 @@ typedef struct {
     char **memberOf;  // Group membership DNs
     int memberOfCount;
     int primaryGroupID;  // Active Directory primary group RID, -1 when unknown
+    int has_spn;      // servicePrincipalName is present
+    int is_computer;  // Computer account evidence from objectClass/UAC
+    unsigned long user_account_control; // AD userAccountControl flags
     
     // Permission flags (1 = has permission, 0 = no permission)
     struct {
