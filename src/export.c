@@ -18,11 +18,12 @@ void export_to_csv(const char *filename, ADUser *users, int count) {
 
     fprintf(fp, "Username,CN,Email,Groups,IsAdmin,CanResetPass,CanModifyACL,CanDelegate,HasServiceAcct,CanReadSecrets,CanWriteSecrets,Risk,MITRE_Attack_ID,MITRE_Attack_Name\n");
     for (int i = 0; i < count; i++) {
+        char *groups = ADUser_memberOf_join(&users[i], ";");
         fprintf(fp, "%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%s,%s\n",
                 safe_str(users[i].username),
                 safe_str(users[i].cn),
                 safe_str(users[i].mail),
-                safe_str(users[i].memberOf),
+                safe_str(groups),
                 users[i].perms.isAdmin,
                 users[i].perms.canResetPasswords,
                 users[i].perms.canModifyACLs,
@@ -33,6 +34,7 @@ void export_to_csv(const char *filename, ADUser *users, int count) {
                 users[i].risk,
                 safe_str(users[i].mitre_attack),
                 safe_str(users[i].mitre_name));
+        free(groups);
     }
 
     fclose(fp);
@@ -48,7 +50,12 @@ void export_to_json(const char *filename, ADUser *users, int count) {
         json_object_object_add(juser, "username", json_object_new_string(safe_str(users[i].username)));
         json_object_object_add(juser, "cn", json_object_new_string(safe_str(users[i].cn)));
         json_object_object_add(juser, "email", json_object_new_string(safe_str(users[i].mail)));
-        json_object_object_add(juser, "groups", json_object_new_string(safe_str(users[i].memberOf)));
+        struct json_object *jgroups = json_object_new_array();
+        for (int j = 0; j < users[i].memberOfCount; j++) {
+            json_object_array_add(jgroups, json_object_new_string(users[i].memberOf[j]));
+        }
+        json_object_object_add(juser, "groups", jgroups);
+        json_object_object_add(juser, "primaryGroupID", json_object_new_int(users[i].primaryGroupID));
         json_object_object_add(juser, "isAdmin", json_object_new_int(users[i].perms.isAdmin));
         json_object_object_add(juser, "canResetPasswords", json_object_new_int(users[i].perms.canResetPasswords));
         json_object_object_add(juser, "canModifyACLs", json_object_new_int(users[i].perms.canModifyACLs));

@@ -184,10 +184,16 @@ static int handle_legacy(int argc, char *argv[]) {
             printf("\n");
         }
 
-        if (users[i].memberOf) {
-            printf("Groups: ");
-            term_fputs(stdout, users[i].memberOf);
-            printf("\n");
+        if (users[i].memberOfCount > 0) {
+            printf("Groups:\n");
+            for (int j = 0; j < users[i].memberOfCount; j++) {
+                printf("  - ");
+                term_fputs(stdout, users[i].memberOf[j]);
+                printf("\n");
+            }
+        }
+        if (users[i].primaryGroupID >= 0) {
+            printf("Primary Group RID: %d\n", users[i].primaryGroupID);
         }
 
         display_user_permissions(&users[i]);

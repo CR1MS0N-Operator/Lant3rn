@@ -15,9 +15,13 @@ tests/term_escape_test: tests/term_escape_test.c src/term_escape.o
 	$(CC) $(CFLAGS) -o $@ tests/term_escape_test.c src/term_escape.o
 
 clean:
-	rm -f aclguard test tests/term_escape_test $(OBJS)
+	rm -f aclguard test tests/term_escape_test tests/test_memberof tests/test_memberof.o $(OBJS)
 
-test: aclguard tests/term_escape_test
+tests/test_memberof: tests/test_memberof.o src/ldap.o src/error_handler.o
+	$(CC) -o $@ $^ $(LDFLAGS)
+
+test: aclguard tests/term_escape_test tests/test_memberof
 	tests/term_escape_test
+	./tests/test_memberof
 	tests/smoke_test.sh
 	tests/ldap_smoke_test.sh

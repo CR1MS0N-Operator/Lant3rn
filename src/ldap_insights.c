@@ -64,15 +64,6 @@ static int starts_with_ci(const char *str, const char *prefix) {
     return strncasecmp(str, prefix, len) == 0;
 }
 
-static int count_groups(const char *memberOf) {
-    if (!memberOf || memberOf[0] == '\0') return 0;
-    int count = 1;
-    for (const char *p = memberOf; *p; p++) {
-        if (*p == ',') count++;
-    }
-    return count;
-}
-
 static const char *user_key(const ADUser *u) {
     if (u->username && u->username[0] != '\0') return u->username;
     if (u->cn && u->cn[0] != '\0') return u->cn;
@@ -165,7 +156,7 @@ static struct json_object *build_alerts(ADUser *users,
     for (int i = 0; i < count; i++) {
         ADUser *u = sorted[i];
         const char *username = u->username ? u->username : "unknown";
-        int groups = count_groups(u->memberOf);
+        int groups = u->memberOfCount;
 
         int is_service = u->perms.hasServiceAcct ||
                          starts_with_ci(username, "svc") ||
