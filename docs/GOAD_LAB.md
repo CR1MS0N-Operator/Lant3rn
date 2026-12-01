@@ -82,7 +82,7 @@ Repeat with the root-domain DC and DNs for `sevenkingdoms.local`, exporting to `
 
 ## Checks worth running
 
-The look-alike, renamed-group and OU checks need the per-DN CN and SID classification from PR #13. Builds without it classify DN fragments by substring, so they set `isAdmin` for the look-alike and `hasServiceAcct` for the OU, which is the bug that change fixes. Expected results follow from GOAD's published scenarios; record what you observe rather than assuming them.
+The look-alike, renamed-group and OU checks exercise per-DN CN and well-known SID classification; builds older than that change matched DN fragments by substring and set `isAdmin` for the look-alike and `hasServiceAcct` for the OU. Expected results follow from GOAD's published scenarios; record what you observe rather than assuming them.
 
 | Check | How | Expected |
 | --- | --- | --- |
