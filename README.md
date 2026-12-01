@@ -50,7 +50,7 @@ For package installation, directory configuration, output examples, and the full
 make test
 ```
 
-`make test` runs the CSV export, terminal-escape, and `memberOf` regression tests plus the offline smoke test before the live LDAP smoke test. The live test skips when directory credentials are absent. The offline test requires Python 3 and runs the bundled alert simulation, which can update mock fixtures.
+`make test` runs the CSV export, terminal-escape, `memberOf`, and LDAP-insights regression tests plus the offline smoke test before the live LDAP smoke test. The live test skips when directory credentials are absent. The offline test requires Python 3 and runs the bundled alert simulation, which can update mock fixtures.
 
 ## Read the findings, know the boundary
 

@@ -36,7 +36,7 @@ include/
 ├── mock.h              # Mock data declarations
 └── term_escape.h       # Terminal escaping declarations
 
-tests/                  # csv_export_test, term_escape_test, test_memberof, smoke_test.sh (mock), ldap_smoke_test.sh (live), test_runner
+tests/                  # csv_export_test, term_escape_test, test_memberof, ldap_insights_regression, smoke tests, test_runner
 scripts/                # demo_mock.sh, simulate_kerberoasting.py
 data/mock/              # Mock fixtures
 ```
@@ -95,7 +95,7 @@ Live alert detectors use separate evidence rules. Kerberoasting alerts require `
 
 ### 1.5 Build
 
-`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV, terminal-escape, and `memberOf` regression tests plus both smoke scripts).
+`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV, terminal-escape, `memberOf`, and LDAP-insights regression tests plus both smoke scripts).
 
 ---
 
