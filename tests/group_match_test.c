@@ -8,9 +8,9 @@
 
 static void analyze_dns(ADUser *u, const char **dns, int n, const int *rids) {
     memset(u, 0, sizeof(*u));
-    u->groups = calloc((size_t)n, sizeof(char *));
-    for (int i = 0; i < n; i++) u->groups[i] = strdup(dns[i]);
-    u->group_count = n;
+    u->memberOf = calloc((size_t)n, sizeof(char *));
+    for (int i = 0; i < n; i++) u->memberOf[i] = strdup(dns[i]);
+    u->memberOfCount = n;
     if (rids) {
         u->group_rids = calloc((size_t)n, sizeof(int));
         memcpy(u->group_rids, rids, (size_t)n * sizeof(int));
@@ -135,11 +135,10 @@ int main(void) {
     v1.bv_len = strlen(raw1);
     struct berval *vals[] = {&v0, &v1, NULL};
     memset(&u, 0, sizeof(u));
-    set_member_of(&u, vals);
-    CHECK(u.group_count == 2 && strcmp(u.groups[1], raw1) == 0, "set_member_of keeps each DN");
-    CHECK(u.memberOf && strcmp(u.memberOf, "CN=Domain Admins,CN=Users,DC=corp,DC=local; "
-                                           "CN=Staff,OU=Service Accounts,DC=corp,DC=local") == 0,
-          "set_member_of display string");
+    CHECK(ADUser_collect_groups(&u, vals) == 0, "collect memberOf values");
+    CHECK(u.memberOfCount == 2 && strcmp(u.memberOf[1], raw1) == 0, "each memberOf DN is kept separately");
+    analyze_user_permissions(&u);
+    CHECK(u.perms.isAdmin && !u.perms.hasServiceAcct && u.risk == 40, "collected DNs are classified by CN");
     ADUser_free(&u);
 
     WellKnownGroup known[1];
@@ -152,9 +151,9 @@ int main(void) {
         "CN=Staff,OU=Groups,DC=corp,DC=local",
     };
     memset(&u, 0, sizeof(u));
-    u.groups = calloc(4, sizeof(char *));
-    for (int i = 0; i < 4; i++) u.groups[i] = strdup(inv[i]);
-    u.group_count = 4;
+    u.memberOf = calloc(4, sizeof(char *));
+    for (int i = 0; i < 4; i++) u.memberOf[i] = strdup(inv[i]);
+    u.memberOfCount = 4;
     resolve_group_rids(NULL, &u, known, 1);
     CHECK(u.group_rids && u.group_rids[0] == 512, "inventory DN matches after normalization");
     CHECK(u.group_rids && u.group_rids[1] == -1, "same-named group outside inventory is a look-alike");

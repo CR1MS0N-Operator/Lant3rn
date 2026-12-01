@@ -8,6 +8,7 @@
 #include "export.h"
 #include "mock.h"
 #include "ldap_insights.h"
+#include "term_escape.h"
 
 // Banner function
 void print_banner(void) {
@@ -171,16 +172,28 @@ static int handle_legacy(int argc, char *argv[]) {
 
     for (int i = 0; i < user_count; i++) {
         printf("═══════════════════════════════════════════════════════════════════════════════════\n");
-        printf("User: %s (%s)\n",
-               users[i].username ? users[i].username : "N/A",
-               users[i].cn ? users[i].cn : "N/A");
+        printf("User: ");
+        term_fputs(stdout, users[i].username ? users[i].username : "N/A");
+        printf(" (");
+        term_fputs(stdout, users[i].cn ? users[i].cn : "N/A");
+        printf(")\n");
 
         if (users[i].mail) {
-            printf("Email: %s\n", users[i].mail);
+            printf("Email: ");
+            term_fputs(stdout, users[i].mail);
+            printf("\n");
         }
 
-        if (users[i].memberOf) {
-            printf("Groups: %s\n", users[i].memberOf);
+        if (users[i].memberOfCount > 0) {
+            printf("Groups:\n");
+            for (int j = 0; j < users[i].memberOfCount; j++) {
+                printf("  - ");
+                term_fputs(stdout, users[i].memberOf[j]);
+                printf("\n");
+            }
+        }
+        if (users[i].primaryGroupID >= 0) {
+            printf("Primary Group RID: %d\n", users[i].primaryGroupID);
         }
 
         display_user_permissions(&users[i]);

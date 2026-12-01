@@ -1,9 +1,10 @@
 #include "aclguard_ldap.h"
 #include "error_handler.h"
+#include <ctype.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <ctype.h>
-#include <stdint.h>
 #include <string.h>
 #include <strings.h>
 #include <ldap.h>
@@ -11,7 +12,6 @@
 #ifndef ACLGUARD_LDAP_PAGE_SIZE
 #define ACLGUARD_LDAP_PAGE_SIZE 500
 #endif
-
 
 enum {
     GRP_ADMIN        = 1 << 0,
@@ -52,26 +52,67 @@ static const struct {
 
 #define PRIVILEGED_GROUP_COUNT (sizeof(privileged_groups) / sizeof(privileged_groups[0]))
 
+
 void ADUser_free(ADUser *user) {
     if (!user) return;
     free(user->username);
     free(user->cn);
     free(user->dn);
     free(user->mail);
-    free(user->memberOf);
-    for (int i = 0; i < user->group_count; i++) {
-        free(user->groups[i]);
+    for (int i = 0; i < user->memberOfCount; i++) {
+        free(user->memberOf[i]);
     }
-    free(user->groups);
+    free(user->memberOf);
     free(user->group_rids);
     user->username = NULL;
     user->cn = NULL;
     user->dn = NULL;
     user->mail = NULL;
     user->memberOf = NULL;
-    user->groups = NULL;
     user->group_rids = NULL;
-    user->group_count = 0;
+    user->memberOfCount = 0;
+    user->primaryGroupID = -1;
+}
+
+char *ADUser_memberOf_join(const ADUser *user, const char *delimiter) {
+    if (!user || user->memberOfCount <= 0 || !user->memberOf) return NULL;
+
+    size_t delimiter_len = strlen(delimiter);
+    size_t length = 1;
+    for (int i = 0; i < user->memberOfCount; i++) {
+        if (!user->memberOf[i]) continue;
+        length += strlen(user->memberOf[i]);
+        if (i + 1 < user->memberOfCount) length += delimiter_len;
+    }
+
+    char *joined = calloc(length, 1);
+    if (!joined) return NULL;
+    for (int i = 0; i < user->memberOfCount; i++) {
+        if (!user->memberOf[i]) continue;
+        if (joined[0] != '\0') strcat(joined, delimiter);
+        strcat(joined, user->memberOf[i]);
+    }
+    return joined;
+}
+
+static int ADUser_add_group(ADUser *user, const struct berval *value) {
+    char **groups = realloc(user->memberOf, (size_t)(user->memberOfCount + 1) * sizeof(char *));
+    if (!groups) return -1;
+    user->memberOf = groups;
+
+    char *group = strndup(value->bv_val, value->bv_len);
+    if (!group) return -1;
+
+    user->memberOf[user->memberOfCount++] = group;
+    return 0;
+}
+
+int ADUser_collect_groups(ADUser *user, struct berval **vals) {
+    if (!vals) return 0;
+    for (int i = 0; vals[i]; i++) {
+        if (ADUser_add_group(user, vals[i]) != 0) return -1;
+    }
+    return 0;
 }
 
 void ADUser_list_free(ADUser *users, int count) {
@@ -176,6 +217,40 @@ static int classify_group(const char *cn, int rid) {
     return flags;
 }
 
+static void analyze_primary_group(ADUser *user) {
+    switch (user->primaryGroupID) {
+        case 498: // Enterprise Read-only Domain Controllers
+        case 512: // Domain Admins
+        case 516: // Domain Controllers
+        case 518: // Schema Admins
+        case 519: // Enterprise Admins
+        case 520: // Group Policy Creator Owners
+        case 521: // Read-only Domain Controllers
+        case 522: // Cloneable Domain Controllers
+        case 526: // Key Admins
+        case 527: // Enterprise Key Admins
+        case 544: // Administrators
+            user->perms.isAdmin = 1;
+            user->perms.isPrivileged = 1;
+            user->risk += 40;
+            break;
+        case 548: // Account Operators
+            user->perms.canResetPasswords = 1;
+            user->perms.isPrivileged = 1;
+            user->risk += 25;
+            break;
+        case 549: // Server Operators
+        case 550: // Print Operators
+        case 551: // Backup Operators
+            user->perms.canModifyACLs = 1;
+            user->perms.isPrivileged = 1;
+            user->risk += 20;
+            break;
+        default:
+            break;
+    }
+}
+
 // Function to analyze user permissions based on group memberships
 void analyze_user_permissions(ADUser *user) {
     // Initialize all permissions to 0
@@ -191,8 +266,8 @@ void analyze_user_permissions(ADUser *user) {
     user->mitre_attack = NULL;
     user->mitre_name = NULL;
 
-    for (int i = 0; i < user->group_count; i++) {
-        char *cn = group_cn_from_dn(user->groups[i]);
+    for (int i = 0; i < user->memberOfCount; i++) {
+        char *cn = group_cn_from_dn(user->memberOf[i]);
         int rid = user->group_rids ? user->group_rids[i] : 0;
         int flags = classify_group(cn, rid);
         free(cn);
@@ -229,6 +304,8 @@ void analyze_user_permissions(ADUser *user) {
             user->risk += 35; // High risk for writing secrets
         }
     }
+
+    analyze_primary_group(user);
 
     // Cap risk score at 100
     if (user->risk > 100) user->risk = 100;
@@ -420,11 +497,11 @@ static int lookup_group_rid(LDAP *ld, const char *dn) {
 }
 
 static void resolve_group_rids(LDAP *ld, ADUser *user, const WellKnownGroup *known, int known_count) {
-    if (known_count == 0 || user->group_count == 0) return;
-    user->group_rids = calloc((size_t)user->group_count, sizeof(int));
+    if (known_count == 0 || user->memberOfCount == 0) return;
+    user->group_rids = calloc((size_t)user->memberOfCount, sizeof(int));
     if (!user->group_rids) return;
-    for (int i = 0; i < user->group_count; i++) {
-        char *norm = normalize_dn(user->groups[i]);
+    for (int i = 0; i < user->memberOfCount; i++) {
+        char *norm = normalize_dn(user->memberOf[i]);
         if (norm) {
             for (int k = 0; k < known_count; k++) {
                 if (strcasecmp(norm, known[k].dn) == 0) {
@@ -436,7 +513,7 @@ static void resolve_group_rids(LDAP *ld, ADUser *user, const WellKnownGroup *kno
         }
         if (user->group_rids[i] != 0) continue;
 
-        char *cn = group_cn_from_dn(user->groups[i]);
+        char *cn = group_cn_from_dn(user->memberOf[i]);
         if (!cn) continue;
         for (size_t p = 0; p < PRIVILEGED_GROUP_COUNT; p++) {
             if (privileged_groups[p].rid > 0 &&
@@ -444,7 +521,7 @@ static void resolve_group_rids(LDAP *ld, ADUser *user, const WellKnownGroup *kno
                 if (inventory_has_rid(known, known_count, privileged_groups[p].rid)) {
                     user->group_rids[i] = -1;
                 } else if (ld) {
-                    user->group_rids[i] = lookup_group_rid(ld, user->groups[i]);
+                    user->group_rids[i] = lookup_group_rid(ld, user->memberOf[i]);
                 }
                 break;
             }
@@ -454,34 +531,128 @@ static void resolve_group_rids(LDAP *ld, ADUser *user, const WellKnownGroup *kno
 }
 
 // Stores each memberOf value as its own DN and builds a "; "-joined display
-// string, since the DNs themselves contain commas.
-static void set_member_of(ADUser *user, struct berval **vals) {
-    int n = 0;
-    while (vals[n]) n++;
-    if (n == 0) return;
 
-    user->groups = calloc((size_t)n, sizeof(char *));
-    if (!user->groups) return;
+int ldap_parse_memberof_range(const char *attr, long *range_low, long *next_low, int *has_more) {
+    static const char prefix[] = "memberOf;range=";
+    size_t prefix_len = sizeof(prefix) - 1;
+    if (strncasecmp(attr, prefix, prefix_len) != 0) return 0;
 
-    size_t total = 1;
-    for (int i = 0; i < n; i++) {
-        char *dn = strndup(vals[i]->bv_val, vals[i]->bv_len);
-        if (!dn) continue;
-        user->groups[user->group_count++] = dn;
-        total += strlen(dn) + 2;
+    const char *range = attr + prefix_len;
+    char *end = NULL;
+    long low = strtol(range, &end, 10);
+    if (end == range || *end != '-' || low < 0) return -1;
+
+    const char *high_text = end + 1;
+    if (high_text[0] == '*' && high_text[1] == '\0') {
+        *range_low = low;
+        *next_low = -1;
+        *has_more = 0;
+        return 1;
     }
 
-    user->memberOf = malloc(total);
-    if (!user->memberOf) return;
-    user->memberOf[0] = '\0';
-    size_t len = 0;
-    for (int i = 0; i < user->group_count; i++) {
-        len += (size_t)snprintf(user->memberOf + len, total - len, "%s%s",
-                                i ? "; " : "", user->groups[i]);
-    }
+    long high = strtol(high_text, &end, 10);
+    if (end == high_text || *end != '\0' || high < low || high == LONG_MAX) return -1;
+
+    *range_low = low;
+    *next_low = high + 1;
+    *has_more = 1;
+    return 1;
 }
 
-static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
+int ldap_parse_memberof_continuation(const char *attr, long expected_low, long *next_low, int *has_more) {
+    long range_low = -1;
+    int parsed = ldap_parse_memberof_range(attr, &range_low, next_low, has_more);
+    if (parsed != 1) return parsed;
+    return range_low == expected_low ? 1 : -1;
+}
+
+static int collect_memberof_values(ADUser *user, struct berval **vals) {
+    if (ADUser_collect_groups(user, vals) != 0) {
+        log_error("Memory allocation failed for group membership.");
+        return -1;
+    }
+    return 0;
+}
+
+static int fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_low, ADUser *user) {
+    for (int attempts = 0; attempts < 128; attempts++) {
+        char range_attr[64];
+        snprintf(range_attr, sizeof(range_attr), "memberOf;range=%ld-*", next_low);
+        char *range_attrs[] = {range_attr, NULL};
+        LDAPMessage *range_result = NULL;
+
+        int rc = ldap_search_ext_s(ld,
+                                   dn,
+                                   LDAP_SCOPE_BASE,
+                                   "(objectClass=*)",
+                                   range_attrs,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   NULL,
+                                   LDAP_NO_LIMIT,
+                                   &range_result);
+        if (rc != LDAP_SUCCESS) {
+            log_error("LDAP ranged memberOf search failed: %s", ldap_err2string(rc));
+            if (range_result) ldap_msgfree(range_result);
+            return -1;
+        }
+
+        LDAPMessage *range_entry = ldap_first_entry(ld, range_result);
+        int found_range = 0;
+        int complete = 0;
+        int collect_failed = 0;
+        int range_start_invalid = 0;
+        long following_low = -1;
+
+        if (range_entry) {
+            BerElement *ber = NULL;
+            for (char *attr = ldap_first_attribute(ld, range_entry, &ber);
+                 attr != NULL;
+                 attr = ldap_next_attribute(ld, range_entry, ber)) {
+                long candidate_low = -1;
+                int more = 0;
+                int continuation = ldap_parse_memberof_continuation(attr, next_low, &candidate_low, &more);
+                if (continuation == 1) {
+                    struct berval **vals = ldap_get_values_len(ld, range_entry, attr);
+                    if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
+                    if (vals) ldap_value_free_len(vals);
+                    found_range = 1;
+                    complete = !more;
+                    following_low = candidate_low;
+                } else if (continuation == -1) {
+                    range_start_invalid = 1;
+                }
+                ldap_memfree(attr);
+            }
+            if (ber) ber_free(ber, 0);
+        }
+        ldap_msgfree(range_result);
+
+        if (collect_failed) return -1;
+        if (range_start_invalid) {
+            log_error("LDAP ranged memberOf response did not start at the requested offset.");
+            return -1;
+        }
+        if (complete) return 0;
+        if (!found_range) {
+            log_error("LDAP ranged memberOf search returned no range values.");
+            return -1;
+        }
+        if (following_low <= next_low) {
+            log_error("LDAP ranged memberOf search did not advance; stopping retrieval.");
+            return -1;
+        }
+        next_low = following_low;
+    }
+
+    log_error("LDAP ranged memberOf retrieval exceeded the safety limit.");
+    return -1;
+}
+
+static int parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
+    user->primaryGroupID = -1;
+
     char *dn = ldap_get_dn(ld, entry);
     if (dn) {
         user->dn = strdup(dn);
@@ -490,26 +661,43 @@ static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
 
     BerElement *ber = NULL;
     char *attr;
+    int memberof_has_more = 0;
+    int collect_failed = 0;
+    int memberof_range_invalid = 0;
+    long memberof_next_low = -1;
 
     for (attr = ldap_first_attribute(ld, entry, &ber);
          attr != NULL;
          attr = ldap_next_attribute(ld, entry, ber)) {
 
         struct berval **vals = ldap_get_values_len(ld, entry, attr);
+        int memberof_continuation = ldap_parse_memberof_continuation(attr, 0, &memberof_next_low, &memberof_has_more);
+        if (memberof_continuation == -1) memberof_range_invalid = 1;
+
         if (vals && vals[0]) {
-            if (strcmp(attr, "cn") == 0) {
+            if (strcasecmp(attr, "cn") == 0) {
                 user->cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
-            } else if (strcmp(attr, "mail") == 0) {
+            } else if (strcasecmp(attr, "mail") == 0) {
                 user->mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
-            } else if (strcmp(attr, "sAMAccountName") == 0 || strcmp(attr, "uid") == 0) {
+            } else if (strcasecmp(attr, "sAMAccountName") == 0 || strcasecmp(attr, "uid") == 0) {
                 // Use sAMAccountName for AD or uid for OpenLDAP
                 if (!user->username) {  // Only set if not already set
                     user->username = strndup(vals[0]->bv_val, vals[0]->bv_len);
                 }
-            } else if (strcasecmp(attr, "memberOf") == 0 ||
-                       strncasecmp(attr, "memberOf;range=", 15) == 0) {
-                if (!user->groups) {
-                    set_member_of(user, vals);
+            } else if (strcasecmp(attr, "memberOf") == 0) {
+                if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
+            } else if (memberof_continuation == 1) {
+                if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
+            } else if (strcasecmp(attr, "primaryGroupID") == 0) {
+                char rid_buf[32];
+                if (vals[0]->bv_len < sizeof(rid_buf)) {
+                    memcpy(rid_buf, vals[0]->bv_val, vals[0]->bv_len);
+                    rid_buf[vals[0]->bv_len] = '\0';
+                    char *end = NULL;
+                    long rid = strtol(rid_buf, &end, 10);
+                    if (end != rid_buf && *end == '\0' && rid >= 0 && rid <= INT_MAX) {
+                        user->primaryGroupID = (int)rid;
+                    }
                 }
             }
         }
@@ -522,7 +710,24 @@ static void parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
     if (ber) {
         ber_free(ber, 0);
     }
-    
+
+    if (collect_failed) return -1;
+    if (memberof_range_invalid) {
+        log_error("LDAP initial ranged memberOf response did not start at zero.");
+        return -1;
+    }
+
+    if (memberof_has_more) {
+        if (!user->dn) {
+            log_error("LDAP ranged memberOf retrieval requires an entry DN.");
+            return -1;
+        }
+        if (fetch_remaining_memberof_ranges(ld, user->dn, memberof_next_low, user) != 0) {
+            return -1;
+        }
+    }
+
+    return 0;
 }
 
 static int append_page_entries(LDAP *ld, LDAPMessage *result,
@@ -543,7 +748,10 @@ static int append_page_entries(LDAP *ld, LDAPMessage *result,
             *users = grown;
             *cap = new_cap;
         }
-        parse_user_entry(ld, entry, &(*users)[*count]);
+        if (parse_user_entry(ld, entry, &(*users)[*count]) != 0) {
+            ADUser_free(&(*users)[*count]);
+            return -1;
+        }
         (*count)++;
     }
     return 0;
@@ -552,7 +760,7 @@ static int append_page_entries(LDAP *ld, LDAPMessage *result,
 ADUser *fetch_real_users(const Config *config, int *count_out) {
     LDAP *ld = NULL;
     LDAPMessage *result = NULL;
-    char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", NULL};
+    char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", "primaryGroupID", NULL};
     int rc;
 
     *count_out = 0;

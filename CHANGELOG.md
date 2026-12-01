@@ -7,7 +7,9 @@ All notable changes to Lantern (ACLGuard). Format follows [Keep a Changelog](htt
 ### Fixed
 
 - LDAP user search now uses the paged results control (RFC 2696) and binds as LDAPv3; size-limit, time-limit and other incomplete searches exit non-zero instead of falling back to a base-scope search that reported an empty, clean audit
-- Group classification parses each `memberOf` value as a DN and matches only the group CN, case-insensitively; OU and DC components no longer set permission flags. Built-in privileged groups match by well-known SID on Active Directory, and DnsAdmins, Key Admins, Enterprise Key Admins and Cert Publishers are now flagged. All `memberOf` values are read (previously only the first), and the `groups` display/export field is now `; `-separated.
+- LDAP permission analysis now evaluates every `memberOf` value, well-known privileged `primaryGroupID` RIDs, and ranged `memberOf` retrieval; incomplete membership collection fails closed instead of reporting a partial audit
+- Legacy report and `alerts --recent` text output now escape control characters in directory-derived and external-alert fields (`\x1b` instead of a raw ESC); CSV/JSON exports are unchanged
+- Group classification parses each `memberOf` value as a DN and matches only the group CN, case-insensitively; OU and DC components no longer set permission flags or add weight. Built-in privileged groups match by well-known SID on Active Directory, and DnsAdmins, Key Admins, Enterprise Key Admins and Cert Publishers are now flagged
 
 ### Planned (Lantern — Go rewrite)
 

@@ -8,10 +8,10 @@ typedef struct {
     char *cn;         // Common Name
     char *dn;         // Distinguished Name
     char *mail;       // Email address
-    char *memberOf;   // Group memberships for display ("; "-separated DNs)
-    char **groups;    // Group memberships, one DN per memberOf value
-    int *group_rids;  // Per-group well-known RID (>0), not well-known (-1), unknown (0); may be NULL
-    int group_count;
+    char **memberOf;  // Group membership DNs
+    int *group_rids;     // Per-group well-known RID (>0), look-alike (-1), unknown (0); may be NULL
+    int memberOfCount;
+    int primaryGroupID;  // Active Directory primary group RID, -1 when unknown
     
     // Permission flags (1 = has permission, 0 = no permission)
     struct {
@@ -29,6 +29,12 @@ typedef struct {
     char *mitre_attack;    // Primary MITRE ATT&CK technique ID
     char *mitre_name;      // Human-readable MITRE technique name
 } ADUser;
+
+// Analyze permissions from collected group memberships and primaryGroupID
+void analyze_user_permissions(ADUser *user);
+
+// Join group DNs for human-readable or CSV output; caller frees the result
+char *ADUser_memberOf_join(const ADUser *user, const char *delimiter);
 
 // Free a single ADUser's dynamically allocated fields
 void ADUser_free(ADUser *user);
