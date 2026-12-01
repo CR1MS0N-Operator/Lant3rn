@@ -530,8 +530,6 @@ static void resolve_group_rids(LDAP *ld, ADUser *user, const WellKnownGroup *kno
     }
 }
 
-// Stores each memberOf value as its own DN and builds a "; "-joined display
-
 int ldap_parse_memberof_range(const char *attr, long *range_low, long *next_low, int *has_more) {
     static const char prefix[] = "memberOf;range=";
     size_t prefix_len = sizeof(prefix) - 1;
