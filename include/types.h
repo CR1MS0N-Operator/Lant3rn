@@ -8,8 +8,9 @@ typedef struct {
     char *cn;         // Common Name
     char *dn;         // Distinguished Name
     char *mail;       // Email address
-    char *memberOf;   // Group memberships (comma-separated)
-    int group_count;  // Number of memberOf values returned by LDAP
+    char **memberOf;  // Group membership DNs
+    int memberOfCount;
+    int primaryGroupID;  // Active Directory primary group RID, -1 when unknown
     int has_spn;      // servicePrincipalName is present
     int is_computer;  // Computer account evidence from objectClass/UAC
     unsigned long user_account_control; // AD userAccountControl flags
@@ -30,6 +31,12 @@ typedef struct {
     char *mitre_attack;    // Primary MITRE ATT&CK technique ID
     char *mitre_name;      // Human-readable MITRE technique name
 } ADUser;
+
+// Analyze permissions from collected group memberships and primaryGroupID
+void analyze_user_permissions(ADUser *user);
+
+// Join group DNs for human-readable or CSV output; caller frees the result
+char *ADUser_memberOf_join(const ADUser *user, const char *delimiter);
 
 // Free a single ADUser's dynamically allocated fields
 void ADUser_free(ADUser *user);

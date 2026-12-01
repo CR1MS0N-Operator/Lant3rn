@@ -18,7 +18,7 @@ This repository ships **ACLGuard, C v2.0.0 “Purple”**. **Lantern** is the co
 
 | Available now | Planned, not implemented |
 | --- | --- |
-| Read-only LDAP user and direct group enumeration | Go CLI and interactive TUI |
+| Read-only LDAP user, direct/ranged group enumeration, and privileged primary-group RID scoring | Go CLI and interactive TUI |
 | Group-name permission heuristics and weighted risk scores | Raw DACL/ACE parsing and effective-rights analysis |
 | ATT&CK mapping, CLI JSON, legacy JSON/CSV export | Queryable permission graph and transitive paths |
 | Offline mock fixtures and shell smoke tests | Static binary and downstream integration contracts |
@@ -56,7 +56,7 @@ The live LDAP smoke test skips when directory credentials are absent. The offlin
 
 ACLGuard highlights group-name signals for admin membership, password resets, ACL modification, delegation, service accounts, and secret access. These are **review leads, not proof of effective permissions or exploitable paths**. Live Kerberoasting alerts use stronger directory evidence: a non-computer account must have `servicePrincipalName`.
 
-- Direct memberships only; no nested-group or cross-domain path resolution.
+- Direct and primary group memberships only; no nested-group or cross-domain path resolution.
 - No raw ACE parsing, Entra ID support, or automatic remediation.
 - Plain LDAP baseline; LDAPS/GSSAPI support remains planned.
 

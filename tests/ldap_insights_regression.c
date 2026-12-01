@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 static char *capture_alerts_json(ADUser *users, int count) {
@@ -91,7 +92,11 @@ static void apply_attr(ADUser *user, const char *attr, const char **values, size
         bvals[i].bv_len = strlen(values[i]);
         bptrs[i] = &bvals[i];
     }
-    ADUser_apply_ldap_attribute(user, attr, bptrs);
+    if (strcasecmp(attr, "memberOf") == 0) {
+        ADUser_collect_groups(user, bptrs);
+    } else {
+        ADUser_apply_ldap_attribute(user, attr, bptrs);
+    }
 }
 
 static void apply_one(ADUser *user, const char *attr, const char *value) {
@@ -155,7 +160,7 @@ int main(void) {
     apply_one(&users[6], "servicePrincipalName", "HTTP/uac-computer.example.com");
 
     if (!users[0].is_computer || users[1].is_computer || users[5].is_computer ||
-        !users[6].is_computer || users[3].group_count != 1 || users[4].group_count != 10) {
+        !users[6].is_computer || users[3].memberOfCount != 1 || users[4].memberOfCount != 10) {
         fprintf(stderr, "LDAP attribute parsing regression failed\n");
         return 1;
     }

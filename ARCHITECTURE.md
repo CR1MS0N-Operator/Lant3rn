@@ -61,8 +61,9 @@ typedef struct {
     char *cn;         // Common Name
     char *dn;         // Distinguished Name
     char *mail;       // Email
-    char *memberOf;   // Group memberships (comma-separated DNs)
-    int group_count;  // Number of memberOf values returned by LDAP
+    char **memberOf;  // Group membership DNs
+    int memberOfCount;
+    int primaryGroupID;  // AD primary group RID, -1 when unknown
     int has_spn;      // servicePrincipalName is present
     int is_computer;  // Computer account evidence from objectClass/UAC
     unsigned long user_account_control; // AD userAccountControl flags
@@ -86,7 +87,7 @@ typedef struct {
 
 ### 1.4 Analysis model
 
-Analysis is **group-membership based**: permission flags derive from matching group names against known high-risk groups, then a weighted risk score is computed (admin +40, write secrets +35, delegation +30, password reset +25, read secrets +20, ACL modify +20, service account +15; capped at 100). No raw DACL/ACE parsing. Direct memberships only — no transitive resolution.
+Analysis is **group-membership based**: permission flags derive from matching every collected `memberOf` DN against known high-risk groups and from mapping well-known privileged `primaryGroupID` RIDs, then a weighted risk score is computed (admin +40, write secrets +35, delegation +30, password reset +25, read secrets +20, ACL modify +20, service account +15; capped at 100). No raw DACL/ACE parsing. Direct memberships only — no transitive resolution.
 
 Live alert detectors use separate evidence rules. Kerberoasting alerts require `servicePrincipalName` on a non-computer account; computer accounts are identified from `objectClass` and `userAccountControl`. The LDAP enumeration detector counts returned `memberOf` values rather than commas inside group DNs.
 

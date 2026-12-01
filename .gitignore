@@ -27,3 +27,4 @@ config.cfg
 # OS
 .DS_Store
 Thumbs.db
+tests/term_escape_test
