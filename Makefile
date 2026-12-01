@@ -4,6 +4,7 @@ LDFLAGS = -lldap -llber -ljson-c
 
 OBJS = src/main.o src/config.o src/ldap.o src/ldap_insights.o src/export.o src/error_handler.o src/mock.o src/term_escape.o
 DEPS = $(OBJS:.o=.d) tests/test_memberof.d
+HEADERS = $(wildcard include/*.h)
 
 .PHONY: all clean test
 
@@ -14,6 +15,10 @@ aclguard: $(OBJS)
 
 %.o: %.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+# Headers are explicit prerequisites too: objects created before generated
+# dependency files existed have no .d file from which make can learn them.
+$(OBJS) tests/test_memberof.o: $(HEADERS)
 
 tests/term_escape_test: tests/term_escape_test.c src/term_escape.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ tests/term_escape_test.c src/term_escape.o
