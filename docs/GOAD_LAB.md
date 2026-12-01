@@ -33,7 +33,7 @@ cd GOAD
 
 Provisioning takes a long time and occasionally fails part way; GOAD's interactive mode (`./goad.sh`, then `?`) can resume provisioning on an existing instance. Take a VM snapshot once provisioning completes so the lab can be reset after destructive tests.
 
-GOAD-Light builds these machines with the `192.168.56` range:
+With `-ip 192.168.56`, GOAD-Light's inventory assigns these addresses. They are inventory defaults, not live facts: confirm each DC's address on the VM (`ipconfig`) and its base DN (`(Get-ADDomain).DistinguishedName`) before using them.
 
 | VM | IP | Role | Domain | ACLGuard base DN |
 | --- | --- | --- | --- | --- |
@@ -58,9 +58,10 @@ Ordinary domain users can read `memberOf`, `primaryGroupID` and group `objectSid
 
 ## Run ACLGuard against the lab
 
-From the client on the lab network, for the `north` domain:
+From an ACLGuard checkout on the client (install the build dependencies from the [usage guide](USAGE.md#build) first), for the `north` domain:
 
 ```bash
+cd /path/to/Lant3rn
 make clean && make
 export ACLGUARD_LDAP_URI="ldap://192.168.56.11:389"
 export ACLGUARD_BIND_DN="CN=lant3rn.reader,CN=Users,DC=north,DC=sevenkingdoms,DC=local"
@@ -69,22 +70,26 @@ read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW; echo
 export ACLGUARD_BIND_PW
 
 ./tests/ldap_smoke_test.sh
-./aclguard --export-json /tmp/north.json   # deprecated legacy export of per-user records
+
+# Private directory for exports; one file per domain
+umask 077
+export_dir="$(mktemp -d)"
+./aclguard --export-json "$export_dir/north.json"   # deprecated legacy export of per-user records
 unset ACLGUARD_BIND_PW
 ```
 
-Repeat with `192.168.56.10` and the root-domain DNs for `sevenkingdoms.local`. The C baseline uses plain `ldap://` simple binds; if a DC enforces LDAP signing, the bind fails with a strong-authentication error. Treat exports as sensitive even in a lab, and delete them when done.
+Repeat with the root-domain DC and DNs for `sevenkingdoms.local`, exporting to `"$export_dir/sevenkingdoms.json"`. The C baseline uses plain `ldap://` simple binds; if a DC enforces LDAP signing, the bind fails with a strong-authentication error. Treat exports as sensitive even in a lab, and remove them when done with `rm -r "$export_dir"`.
 
 ## Checks worth running
 
-Expected results follow from GOAD's published scenarios; record what you observe rather than assuming them.
+The look-alike, renamed-group and OU checks need the per-DN CN and SID classification from PR #13. Builds without it classify DN fragments by substring, so they set `isAdmin` for the look-alike and `hasServiceAcct` for the OU, which is the bug that change fixes. Expected results follow from GOAD's published scenarios; record what you observe rather than assuming them.
 
 | Check | How | Expected |
 | --- | --- | --- |
-| Built-in admin by SID | Audit `north`; find `eddard.stark` (Domain Admins in GOAD-Light) | `isAdmin` is 1, `mitre_attack_id` is `T1078.002` |
-| Same-named look-alike | In `north`, `New-ADGroup -Name "Enterprise Admins" -SamAccountName "ea-lookalike" -GroupScope Global -Path "CN=Users,DC=north,DC=sevenkingdoms,DC=local"`, add a test user, re-run | Test user is not flagged admin; the real Enterprise Admins group lives in the root domain |
+| Built-in admin by SID | In `north`, rename Domain Admins: `Get-ADGroup "Domain Admins" \| Rename-ADObject -NewName "Lab Tier Zero"`, re-run, find `eddard.stark` (a Domain Admin in GOAD-Light) | `isAdmin` is 1 and `mitre_attack_id` is `T1078.002` although no group name matches |
+| Same-named look-alike | In `north`, create `OU=Lab Tests`, then `New-ADGroup -Name "Domain Admins" -SamAccountName "da-lookalike" -GroupScope Global -Path "OU=Lab Tests,DC=north,DC=sevenkingdoms,DC=local"`, add a test user, re-run | Test user's `isAdmin` is 0; the group lacks the domain's RID 512 SID |
 | OU names do not score | Create `OU=Service Accounts`, a group `Staff` inside it, add a test user | `hasServiceAcct` stays 0 for that user |
-| Paged search | Rebuild with a small page size: `make clean && make CFLAGS="-Wall -Wextra -pedantic -O2 -Isrc -Iinclude -I/usr/include -DACLGUARD_LDAP_PAGE_SIZE=5"` | Same user count and flags as the default build |
+| Paged search | After the smoke test (it rebuilds with defaults), rebuild with `make clean && make CFLAGS="-Wall -Wextra -pedantic -O2 -Isrc -Iinclude -I/usr/include -DACLGUARD_LDAP_PAGE_SIZE=5"` and run only `--export-json` to a new file | Same user count and flags as the default-build export |
 | Ranged `memberOf` | Add one test user to more than 1,500 groups (AD's default `MaxValRange`) with a PowerShell loop | All memberships collected; no incomplete-retrieval error |
 
-Revert to the post-provisioning snapshot after the look-alike, OU and ranged tests so later runs start from GOAD's baseline.
+Revert to the post-provisioning snapshot after the rename, look-alike, OU and ranged tests so later runs start from GOAD's baseline.
