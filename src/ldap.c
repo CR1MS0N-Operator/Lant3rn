@@ -563,6 +563,65 @@ typedef struct {
     int rid;
 } WellKnownGroup;
 
+typedef struct {
+    char *dn;
+    int rid;
+} GroupRidCacheEntry;
+
+typedef struct {
+    GroupRidCacheEntry *entries;
+    size_t count;
+    size_t cap;
+} GroupRidCache;
+
+static void group_rid_cache_free(GroupRidCache *cache) {
+    if (!cache) return;
+    for (size_t i = 0; i < cache->count; i++) {
+        free(cache->entries[i].dn);
+    }
+    free(cache->entries);
+    cache->entries = NULL;
+    cache->count = 0;
+    cache->cap = 0;
+}
+
+static int group_rid_cache_find(const GroupRidCache *cache, const char *dn, int *rid_out) {
+    if (!cache || !dn) return 0;
+    for (size_t i = 0; i < cache->count; i++) {
+        // DN equality depends on server schema matching rules. Without those
+        // rules, only an exact case-preserving key can safely share a result.
+        if (strcmp(cache->entries[i].dn, dn) == 0) {
+            *rid_out = cache->entries[i].rid;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int group_rid_cache_store(GroupRidCache *cache, const char *dn, int rid) {
+    if (!cache || !dn) return -1;
+
+    int existing = 0;
+    if (group_rid_cache_find(cache, dn, &existing)) {
+        return 0;
+    }
+
+    if (cache->count == cache->cap) {
+        size_t new_cap = cache->cap ? cache->cap * 2 : 8;
+        GroupRidCacheEntry *entries = realloc(cache->entries, new_cap * sizeof(*entries));
+        if (!entries) return -1;
+        cache->entries = entries;
+        cache->cap = new_cap;
+    }
+
+    char *copy = strdup(dn);
+    if (!copy) return -1;
+    cache->entries[cache->count].dn = copy;
+    cache->entries[cache->count].rid = rid;
+    cache->count++;
+    return 0;
+}
+
 static char *normalize_dn(const char *dn) {
     char *norm = NULL;
     if (ldap_dn_normalize(dn, LDAP_DN_FORMAT_LDAPV3, &norm, LDAP_DN_FORMAT_LDAPV3) == LDAP_SUCCESS && norm) {
@@ -682,7 +741,8 @@ static int lookup_group_rid(LDAP *ld, const char *dn) {
     return rid;
 }
 
-static void resolve_group_rids(LDAP *ld, ADUser *user, const WellKnownGroup *known, int known_count) {
+static void resolve_group_rids(LDAP *ld, ADUser *user, const WellKnownGroup *known, int known_count,
+                               GroupRidCache *rid_cache) {
     if (known_count == 0 || user->memberOfCount == 0) return;
     user->group_rids = calloc((size_t)user->memberOfCount, sizeof(int));
     if (!user->group_rids) return;
@@ -695,24 +755,33 @@ static void resolve_group_rids(LDAP *ld, ADUser *user, const WellKnownGroup *kno
                     break;
                 }
             }
-            free(norm);
         }
-        if (user->group_rids[i] != 0) continue;
-
-        char *cn = group_cn_from_dn(user->memberOf[i]);
-        if (!cn) continue;
-        for (size_t p = 0; p < PRIVILEGED_GROUP_COUNT; p++) {
-            if (privileged_groups[p].rid > 0 &&
-                strcasecmp(cn, privileged_groups[p].name) == 0) {
-                if (inventory_has_rid(known, known_count, privileged_groups[p].rid)) {
-                    user->group_rids[i] = -1;
-                } else if (ld) {
-                    user->group_rids[i] = lookup_group_rid(ld, user->memberOf[i]);
+        if (user->group_rids[i] == 0) {
+            char *cn = group_cn_from_dn(user->memberOf[i]);
+            if (cn) {
+                for (size_t p = 0; p < PRIVILEGED_GROUP_COUNT; p++) {
+                    if (privileged_groups[p].rid > 0 &&
+                        strcasecmp(cn, privileged_groups[p].name) == 0) {
+                        if (inventory_has_rid(known, known_count, privileged_groups[p].rid)) {
+                            user->group_rids[i] = -1;
+                        } else if (ld) {
+                            int cached_rid = 0;
+                            if (norm && group_rid_cache_find(rid_cache, norm, &cached_rid)) {
+                                user->group_rids[i] = cached_rid;
+                            } else {
+                                user->group_rids[i] = lookup_group_rid(ld, user->memberOf[i]);
+                                if (norm) {
+                                    group_rid_cache_store(rid_cache, norm, user->group_rids[i]);
+                                }
+                            }
+                        }
+                        break;
+                    }
                 }
-                break;
+                free(cn);
             }
         }
-        free(cn);
+        free(norm);
     }
 }
 
@@ -1075,10 +1144,12 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
     // is interleaved with the paged search on this connection.
     WellKnownGroup *known_groups = NULL;
     int known_count = load_well_known_groups(ld, config->base_dn, &known_groups);
+    GroupRidCache rid_cache = {0};
     for (int i = 0; i < num_entries; i++) {
-        resolve_group_rids(ld, &users[i], known_groups, known_count);
+        resolve_group_rids(ld, &users[i], known_groups, known_count, &rid_cache);
         analyze_user_permissions(&users[i]);
     }
+    group_rid_cache_free(&rid_cache);
     well_known_groups_free(known_groups, known_count);
     ldap_unbind_ext_s(ld, NULL, NULL);
 
