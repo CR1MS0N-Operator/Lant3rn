@@ -1,10 +1,56 @@
-#define _POSIX_C_SOURCE 200809L
 #include "aclguard_ldap.h"
 #include "error_handler.h"
+#include <ctype.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <ldap.h>
+
+#ifndef ACLGUARD_LDAP_PAGE_SIZE
+#define ACLGUARD_LDAP_PAGE_SIZE 500
+#endif
+
+enum {
+    GRP_ADMIN        = 1 << 0,
+    GRP_RESET        = 1 << 1,
+    GRP_ACL          = 1 << 2,
+    GRP_SERVICE      = 1 << 3,
+    GRP_DELEGATION   = 1 << 4,
+    GRP_READ_SECRET  = 1 << 5,
+    GRP_WRITE_SECRET = 1 << 6
+};
+
+// Built-in privileged groups. rid > 0 is the well-known RID; builtin selects
+// S-1-5-32-<rid> over the domain-relative S-1-5-21-<domain>-<rid>. rid == 0
+// means the group has no fixed RID and can only be matched by name.
+static const struct {
+    const char *name;
+    int rid;
+    int builtin;
+    int flags;
+} privileged_groups[] = {
+    {"Domain Admins",               512, 0, GRP_ADMIN},
+    {"Domain Controllers",          516, 0, GRP_ADMIN},
+    {"Schema Admins",               518, 0, GRP_ADMIN},
+    {"Enterprise Admins",           519, 0, GRP_ADMIN},
+    {"Group Policy Creator Owners", 520, 0, GRP_ADMIN},
+    {"Key Admins",                  526, 0, GRP_ADMIN},
+    {"Enterprise Key Admins",       527, 0, GRP_ADMIN},
+    {"Administrators",              544, 1, GRP_ADMIN},
+    {"DnsAdmins",                     0, 0, GRP_ADMIN},
+    {"Account Operators",           548, 1, GRP_RESET},
+    {"Cert Publishers",             517, 0, GRP_ACL},
+    {"Power Users",                 547, 1, GRP_ACL},
+    {"Server Operators",            549, 1, GRP_ACL},
+    {"Print Operators",             550, 1, GRP_ACL},
+    {"Backup Operators",            551, 1, GRP_ACL},
+    {"Remote Desktop Users",        555, 1, GRP_ACL},
+};
+
+#define PRIVILEGED_GROUP_COUNT (sizeof(privileged_groups) / sizeof(privileged_groups[0]))
 
 
 void ADUser_free(ADUser *user) {
@@ -13,12 +59,60 @@ void ADUser_free(ADUser *user) {
     free(user->cn);
     free(user->dn);
     free(user->mail);
+    for (int i = 0; i < user->memberOfCount; i++) {
+        free(user->memberOf[i]);
+    }
     free(user->memberOf);
+    free(user->group_rids);
     user->username = NULL;
     user->cn = NULL;
     user->dn = NULL;
     user->mail = NULL;
     user->memberOf = NULL;
+    user->group_rids = NULL;
+    user->memberOfCount = 0;
+    user->primaryGroupID = -1;
+}
+
+char *ADUser_memberOf_join(const ADUser *user, const char *delimiter) {
+    if (!user || user->memberOfCount <= 0 || !user->memberOf) return NULL;
+
+    size_t delimiter_len = strlen(delimiter);
+    size_t length = 1;
+    for (int i = 0; i < user->memberOfCount; i++) {
+        if (!user->memberOf[i]) continue;
+        length += strlen(user->memberOf[i]);
+        if (i + 1 < user->memberOfCount) length += delimiter_len;
+    }
+
+    char *joined = calloc(length, 1);
+    if (!joined) return NULL;
+    for (int i = 0; i < user->memberOfCount; i++) {
+        if (!user->memberOf[i]) continue;
+        if (joined[0] != '\0') strcat(joined, delimiter);
+        strcat(joined, user->memberOf[i]);
+    }
+    return joined;
+}
+
+static int ADUser_add_group(ADUser *user, const struct berval *value) {
+    char **groups = realloc(user->memberOf, (size_t)(user->memberOfCount + 1) * sizeof(char *));
+    if (!groups) return -1;
+    user->memberOf = groups;
+
+    char *group = strndup(value->bv_val, value->bv_len);
+    if (!group) return -1;
+
+    user->memberOf[user->memberOfCount++] = group;
+    return 0;
+}
+
+int ADUser_collect_groups(ADUser *user, struct berval **vals) {
+    if (!vals) return 0;
+    for (int i = 0; vals[i]; i++) {
+        if (ADUser_add_group(user, vals[i]) != 0) return -1;
+    }
+    return 0;
 }
 
 void ADUser_list_free(ADUser *users, int count) {
@@ -28,6 +122,191 @@ void ADUser_list_free(ADUser *users, int count) {
     }
     free(users);
 }
+
+#define UAC_WORKSTATION_TRUST_ACCOUNT 0x1000UL
+
+static int berval_equals_ci(const struct berval *value, const char *text) {
+    if (!value || !value->bv_val || !text) return 0;
+    size_t len = strlen(text);
+    return value->bv_len == len && strncasecmp(value->bv_val, text, len) == 0;
+}
+
+static unsigned long parse_uac(const struct berval *value) {
+    if (!value || !value->bv_val || value->bv_len == 0 || value->bv_len >= 32) return 0;
+    char buf[32];
+    memcpy(buf, value->bv_val, value->bv_len);
+    buf[value->bv_len] = '\0';
+    return strtoul(buf, NULL, 10);
+}
+
+void ADUser_apply_ldap_attribute(ADUser *user, const char *attr, struct berval **vals) {
+    if (!user || !attr || !vals || !vals[0]) return;
+
+    if (strcasecmp(attr, "cn") == 0) {
+        user->cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
+    } else if (strcasecmp(attr, "mail") == 0) {
+        user->mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
+    } else if (strcasecmp(attr, "sAMAccountName") == 0 || strcasecmp(attr, "uid") == 0) {
+        // Use sAMAccountName for AD or uid for OpenLDAP
+        if (!user->username) {
+            user->username = strndup(vals[0]->bv_val, vals[0]->bv_len);
+        }
+    } else if (strcasecmp(attr, "servicePrincipalName") == 0) {
+        user->has_spn = 1;
+    } else if (strcasecmp(attr, "userAccountControl") == 0) {
+        user->user_account_control = parse_uac(vals[0]);
+        if (user->user_account_control & UAC_WORKSTATION_TRUST_ACCOUNT) {
+            user->is_computer = 1;
+        }
+    } else if (strcasecmp(attr, "objectClass") == 0) {
+        for (int j = 0; vals[j]; j++) {
+            if (berval_equals_ci(vals[j], "computer")) {
+                user->is_computer = 1;
+                break;
+            }
+        }
+    } else if (strcasecmp(attr, "primaryGroupID") == 0) {
+        char rid_buf[32];
+        if (vals[0]->bv_len < sizeof(rid_buf)) {
+            memcpy(rid_buf, vals[0]->bv_val, vals[0]->bv_len);
+            rid_buf[vals[0]->bv_len] = '\0';
+            char *end = NULL;
+            long rid = strtol(rid_buf, &end, 10);
+            if (end != rid_buf && *end == '\0' && rid >= 0 && rid <= INT_MAX) {
+                user->primaryGroupID = (int)rid;
+            }
+        }
+    }
+}
+
+// Returns the unescaped value of the first RDN's CN, or NULL if the DN does
+// not parse or does not start with CN=.
+static char *group_cn_from_dn(const char *dn) {
+    LDAPDN parsed = NULL;
+    char *cn = NULL;
+
+    if (!dn || ldap_str2dn(dn, &parsed, LDAP_DN_FORMAT_LDAPV3) != LDAP_SUCCESS) {
+        return NULL;
+    }
+    if (parsed && parsed[0]) {
+        for (int i = 0; parsed[0][i]; i++) {
+            LDAPAVA *ava = parsed[0][i];
+            if (ava->la_attr.bv_len == 2 &&
+                strncasecmp(ava->la_attr.bv_val, "CN", 2) == 0 &&
+                !(ava->la_flags & LDAP_AVA_BINARY)) {
+                cn = strndup(ava->la_value.bv_val, ava->la_value.bv_len);
+                break;
+            }
+        }
+    }
+    ldap_dnfree(parsed);
+    return cn;
+}
+
+static int is_word_char(char c) {
+    return isalnum((unsigned char)c);
+}
+
+static int word_starts_at(const char *name, const char *p) {
+    if (p == name || !is_word_char(p[-1])) return 1;
+    return isupper((unsigned char)p[0]) &&
+           (islower((unsigned char)p[-1]) || islower((unsigned char)p[1]));
+}
+
+static int word_ends_at(const char *end) {
+    if (!is_word_char(*end)) return 1;
+    return isupper((unsigned char)end[0]) &&
+           (islower((unsigned char)end[-1]) || islower((unsigned char)end[1]));
+}
+
+// Case-insensitive match of word as a whole word (optionally plural) inside
+// a group name; CamelCase transitions count as word boundaries.
+static int name_has_word(const char *name, const char *word) {
+    size_t wlen = strlen(word);
+    for (const char *p = name; *p; p++) {
+        if (!word_starts_at(name, p)) continue;
+        if (strncasecmp(p, word, wlen) != 0) continue;
+        const char *after = p + wlen;
+        if (word_ends_at(after)) return 1;
+        if ((*after == 's' || *after == 'S') && word_ends_at(after + 1)) return 1;
+    }
+    return 0;
+}
+
+// rid > 0: group's SID is that well-known RID; rid < 0: the name copies a
+// well-known group whose real SID-bearing DN is elsewhere; rid == 0: unknown.
+static int classify_group(const char *cn, int rid) {
+    if (rid > 0) {
+        for (size_t i = 0; i < PRIVILEGED_GROUP_COUNT; i++) {
+            if (privileged_groups[i].rid == rid) return privileged_groups[i].flags;
+        }
+    }
+    if (!cn) return 0;
+
+    for (size_t i = 0; i < PRIVILEGED_GROUP_COUNT; i++) {
+        if (rid < 0 && privileged_groups[i].rid > 0) continue;
+        if (strcasecmp(cn, privileged_groups[i].name) == 0) {
+            return privileged_groups[i].flags;
+        }
+    }
+
+    int flags = 0;
+    if (name_has_word(cn, "Help Desk") || name_has_word(cn, "Helpdesk") ||
+        name_has_word(cn, "Password Reset")) {
+        flags |= GRP_RESET;
+    }
+    if (name_has_word(cn, "Service") || name_has_word(cn, "SQL") ||
+        name_has_word(cn, "IIS") || name_has_word(cn, "Exchange")) {
+        flags |= GRP_SERVICE;
+    }
+    if (name_has_word(cn, "Delegation")) {
+        flags |= GRP_DELEGATION;
+    }
+    if (name_has_word(cn, "Secret")) {
+        if (name_has_word(cn, "Read") || name_has_word(cn, "Reader")) {
+            flags |= GRP_READ_SECRET;
+        }
+        if (name_has_word(cn, "Write") || name_has_word(cn, "Writer")) {
+            flags |= GRP_WRITE_SECRET;
+        }
+    }
+    return flags;
+}
+
+static void analyze_primary_group(ADUser *user) {
+    switch (user->primaryGroupID) {
+        case 498: // Enterprise Read-only Domain Controllers
+        case 512: // Domain Admins
+        case 516: // Domain Controllers
+        case 518: // Schema Admins
+        case 519: // Enterprise Admins
+        case 520: // Group Policy Creator Owners
+        case 521: // Read-only Domain Controllers
+        case 522: // Cloneable Domain Controllers
+        case 526: // Key Admins
+        case 527: // Enterprise Key Admins
+        case 544: // Administrators
+            user->perms.isAdmin = 1;
+            user->perms.isPrivileged = 1;
+            user->risk += 40;
+            break;
+        case 548: // Account Operators
+            user->perms.canResetPasswords = 1;
+            user->perms.isPrivileged = 1;
+            user->risk += 25;
+            break;
+        case 549: // Server Operators
+        case 550: // Print Operators
+        case 551: // Backup Operators
+            user->perms.canModifyACLs = 1;
+            user->perms.isPrivileged = 1;
+            user->risk += 20;
+            break;
+        default:
+            break;
+    }
+}
+
 // Function to analyze user permissions based on group memberships
 void analyze_user_permissions(ADUser *user) {
     // Initialize all permissions to 0
@@ -40,87 +319,54 @@ void analyze_user_permissions(ADUser *user) {
     user->perms.canReadSecrets = 0;
     user->perms.canWriteSecrets = 0;
     user->risk = 0;
-    
-    if (!user->memberOf) return;
-    
-    char *groups = strdup(user->memberOf);
-    if (!groups) return;
-    char *saveptr = NULL;
-    char *group = strtok_r(groups, ",", &saveptr);
-    
-    while (group != NULL) {
-        // Remove leading/trailing whitespace
-        while (*group == ' ' || *group == '\t') group++;
-        char *end = group + strlen(group) - 1;
-        while (end > group && (*end == ' ' || *end == '\t')) end--;
-        *(end + 1) = '\0';
-        
-        // Check for high-risk group memberships
-        if (strstr(group, "Domain Admins") || 
-            strstr(group, "Enterprise Admins") ||
-            strstr(group, "Schema Admins") ||
-            strstr(group, "Administrators") ||
-            strstr(group, "Group Policy Creator Owners") ||
-            strstr(group, "Domain Controllers") ||
-            strstr(group, "Administrator")) {
+    user->mitre_attack = NULL;
+    user->mitre_name = NULL;
+
+    for (int i = 0; i < user->memberOfCount; i++) {
+        char *cn = group_cn_from_dn(user->memberOf[i]);
+        int rid = user->group_rids ? user->group_rids[i] : 0;
+        int flags = classify_group(cn, rid);
+        free(cn);
+
+        if (flags & GRP_ADMIN) {
             user->perms.isAdmin = 1;
             user->perms.isPrivileged = 1;
             user->risk += 40; // High risk for admin groups
         }
-        
-        if (strstr(group, "Account Operators") ||
-            strstr(group, "Help Desk") ||
-            strstr(group, "Password Reset")) {
+        if (flags & GRP_RESET) {
             user->perms.canResetPasswords = 1;
             user->perms.isPrivileged = 1;
             user->risk += 25; // Medium-high risk for password reset
         }
-        
-        if (strstr(group, "Backup Operators") ||
-            strstr(group, "Server Operators") ||
-            strstr(group, "Print Operators") ||
-            strstr(group, "Remote Desktop Users") ||
-            strstr(group, "Power Users")) {
+        if (flags & GRP_ACL) {
             user->perms.canModifyACLs = 1;
             user->perms.isPrivileged = 1;
             user->risk += 20; // Medium risk for ACL modification
         }
-        
-        if (strstr(group, "Service") ||
-            strstr(group, "SQL") ||
-            strstr(group, "IIS") ||
-            strstr(group, "Exchange")) {
+        if (flags & GRP_SERVICE) {
             user->perms.hasServiceAcct = 1;
             user->risk += 15; // Medium risk for service accounts
         }
-        
-        if (strstr(group, "Delegation") ||
-            strstr(group, "Trusted")) {
+        if (flags & GRP_DELEGATION) {
             user->perms.canDelegateAuth = 1;
             user->risk += 30; // High risk for delegation
         }
-        
-        if (strstr(group, "Read") && strstr(group, "Secret")) {
+        if (flags & GRP_READ_SECRET) {
             user->perms.canReadSecrets = 1;
             user->risk += 20; // Medium risk for reading secrets
         }
-        
-        if (strstr(group, "Write") && strstr(group, "Secret")) {
+        if (flags & GRP_WRITE_SECRET) {
             user->perms.canWriteSecrets = 1;
             user->risk += 35; // High risk for writing secrets
         }
-        
-        group = strtok_r(NULL, ",", &saveptr);
     }
-    
-    free(groups);
-    
+
+    analyze_primary_group(user);
+
     // Cap risk score at 100
     if (user->risk > 100) user->risk = 100;
 
     // Map highest-risk permission to MITRE ATT&CK technique
-    user->mitre_attack = NULL;
-    user->mitre_name = NULL;
     if (user->perms.isAdmin) {
         user->mitre_attack = "T1078.002";
         user->mitre_name = "Valid Accounts: Domain Accounts";
@@ -148,10 +394,409 @@ void analyze_user_permissions(ADUser *user) {
     }
 }
 
+static uint32_t le32(const unsigned char *b) {
+    return (uint32_t)b[0] | ((uint32_t)b[1] << 8) |
+           ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+}
+
+// Returns the RID if the binary objectSid is one of the well-known privileged
+// group SIDs (S-1-5-32-<rid> or S-1-5-21-x-y-z-<rid>), otherwise 0.
+static int well_known_rid_from_sid(const struct berval *sid) {
+    const unsigned char *b = (const unsigned char *)sid->bv_val;
+    if (sid->bv_len < 8) return 0;
+    size_t sub_count = b[1];
+    if (b[0] != 1 || sub_count < 2 || sid->bv_len != 8 + 4 * sub_count) return 0;
+    if (b[2] || b[3] || b[4] || b[5] || b[6] || b[7] != 5) return 0;
+
+    uint32_t first = le32(b + 8);
+    uint32_t rid = le32(b + 8 + 4 * (sub_count - 1));
+    int builtin;
+    if (sub_count == 2 && first == 32) {
+        builtin = 1;
+    } else if (sub_count == 5 && first == 21) {
+        builtin = 0;
+    } else {
+        return 0;
+    }
+    for (size_t i = 0; i < PRIVILEGED_GROUP_COUNT; i++) {
+        if (privileged_groups[i].rid > 0 &&
+            (uint32_t)privileged_groups[i].rid == rid &&
+            privileged_groups[i].builtin == builtin) {
+            return privileged_groups[i].rid;
+        }
+    }
+    return 0;
+}
+
+typedef struct {
+    char *dn;  // normalized DN
+    int rid;
+} WellKnownGroup;
+
+static char *normalize_dn(const char *dn) {
+    char *norm = NULL;
+    if (ldap_dn_normalize(dn, LDAP_DN_FORMAT_LDAPV3, &norm, LDAP_DN_FORMAT_LDAPV3) == LDAP_SUCCESS && norm) {
+        char *copy = strdup(norm);
+        ldap_memfree(norm);
+        return copy;
+    }
+    return strdup(dn);
+}
+
+static void well_known_groups_free(WellKnownGroup *groups, int count) {
+    for (int i = 0; i < count; i++) free(groups[i].dn);
+    free(groups);
+}
+
+// The domain root from the rootDSE, so built-in groups are found even when
+// base_dn is a user OU. NULL when the server does not publish it.
+static char *default_naming_context(LDAP *ld) {
+    char *attrs[] = {"defaultNamingContext", NULL};
+    LDAPMessage *result = NULL;
+    char *nc = NULL;
+
+    if (ldap_search_ext_s(ld, "", LDAP_SCOPE_BASE, "(objectClass=*)", attrs, 0,
+                          NULL, NULL, NULL, LDAP_NO_LIMIT, &result) == LDAP_SUCCESS) {
+        LDAPMessage *e = ldap_first_entry(ld, result);
+        struct berval **vals = e ? ldap_get_values_len(ld, e, "defaultNamingContext") : NULL;
+        if (vals && vals[0] && vals[0]->bv_len > 0) {
+            nc = strndup(vals[0]->bv_val, vals[0]->bv_len);
+        }
+        if (vals) ldap_value_free_len(vals);
+    }
+    ldap_msgfree(result);
+    return nc;
+}
+
+// Looks up AD's built-in groups (isCriticalSystemObject) in the domain and
+// keeps those whose objectSid is a well-known privileged SID. Returns the
+// number found; 0 means SID matching is unavailable (e.g. OpenLDAP).
+static int load_well_known_groups(LDAP *ld, const char *base_dn, WellKnownGroup **out) {
+    char *attrs[] = {"objectSid", NULL};
+    LDAPMessage *result = NULL;
+    WellKnownGroup *groups = NULL;
+    int count = 0;
+
+    *out = NULL;
+    char *naming_context = default_naming_context(ld);
+    int rc = ldap_search_ext_s(ld, naming_context ? naming_context : base_dn, LDAP_SCOPE_SUBTREE,
+                               "(&(objectClass=group)(isCriticalSystemObject=TRUE))",
+                               attrs, 0, NULL, NULL, NULL, LDAP_NO_LIMIT, &result);
+    free(naming_context);
+    if (rc != LDAP_SUCCESS) {
+        ldap_msgfree(result);
+        return 0;
+    }
+
+    int max = ldap_count_entries(ld, result);
+    if (max > 0) groups = calloc((size_t)max, sizeof(*groups));
+    if (!groups) {
+        ldap_msgfree(result);
+        return 0;
+    }
+
+    for (LDAPMessage *e = ldap_first_entry(ld, result); e && count < max; e = ldap_next_entry(ld, e)) {
+        struct berval **vals = ldap_get_values_len(ld, e, "objectSid");
+        int rid = (vals && vals[0]) ? well_known_rid_from_sid(vals[0]) : 0;
+        if (vals) ldap_value_free_len(vals);
+        if (rid == 0) continue;
+
+        char *dn = ldap_get_dn(ld, e);
+        if (!dn) continue;
+        groups[count].dn = normalize_dn(dn);
+        ldap_memfree(dn);
+        if (!groups[count].dn) continue;
+        groups[count].rid = rid;
+        count++;
+    }
+    ldap_msgfree(result);
+
+    if (count == 0) {
+        free(groups);
+        return 0;
+    }
+    *out = groups;
+    return count;
+}
+
+static int inventory_has_rid(const WellKnownGroup *known, int known_count, int rid) {
+    for (int k = 0; k < known_count; k++) {
+        if (known[k].rid == rid) return 1;
+    }
+    return 0;
+}
+
+// A group that is not in the inventory but is named like a well-known group
+// is a look-alike (-1) when that RID's real group was found; otherwise its
+// own objectSid is read. Groups that cannot be read (other domain) stay
+// unknown (0) and fall back to name matching.
+// Reads one group's objectSid by DN. Returns its well-known RID, -1 if the
+// group exists with an ordinary SID, or 0 if it cannot be read (e.g. it lives
+// in another domain of the forest).
+static int lookup_group_rid(LDAP *ld, const char *dn) {
+    char *attrs[] = {"objectSid", NULL};
+    LDAPMessage *result = NULL;
+    int rid = 0;
+
+    if (ldap_search_ext_s(ld, dn, LDAP_SCOPE_BASE, "(objectClass=group)", attrs, 0,
+                          NULL, NULL, NULL, LDAP_NO_LIMIT, &result) == LDAP_SUCCESS) {
+        LDAPMessage *e = ldap_first_entry(ld, result);
+        struct berval **vals = e ? ldap_get_values_len(ld, e, "objectSid") : NULL;
+        if (vals && vals[0]) {
+            rid = well_known_rid_from_sid(vals[0]);
+            if (rid == 0) rid = -1;
+        }
+        if (vals) ldap_value_free_len(vals);
+    }
+    ldap_msgfree(result);
+    return rid;
+}
+
+static void resolve_group_rids(LDAP *ld, ADUser *user, const WellKnownGroup *known, int known_count) {
+    if (known_count == 0 || user->memberOfCount == 0) return;
+    user->group_rids = calloc((size_t)user->memberOfCount, sizeof(int));
+    if (!user->group_rids) return;
+    for (int i = 0; i < user->memberOfCount; i++) {
+        char *norm = normalize_dn(user->memberOf[i]);
+        if (norm) {
+            for (int k = 0; k < known_count; k++) {
+                if (strcasecmp(norm, known[k].dn) == 0) {
+                    user->group_rids[i] = known[k].rid;
+                    break;
+                }
+            }
+            free(norm);
+        }
+        if (user->group_rids[i] != 0) continue;
+
+        char *cn = group_cn_from_dn(user->memberOf[i]);
+        if (!cn) continue;
+        for (size_t p = 0; p < PRIVILEGED_GROUP_COUNT; p++) {
+            if (privileged_groups[p].rid > 0 &&
+                strcasecmp(cn, privileged_groups[p].name) == 0) {
+                if (inventory_has_rid(known, known_count, privileged_groups[p].rid)) {
+                    user->group_rids[i] = -1;
+                } else if (ld) {
+                    user->group_rids[i] = lookup_group_rid(ld, user->memberOf[i]);
+                }
+                break;
+            }
+        }
+        free(cn);
+    }
+}
+
+int ldap_parse_memberof_range(const char *attr, long *range_low, long *next_low, int *has_more) {
+    static const char prefix[] = "memberOf;range=";
+    size_t prefix_len = sizeof(prefix) - 1;
+    if (strncasecmp(attr, prefix, prefix_len) != 0) return 0;
+
+    const char *range = attr + prefix_len;
+    char *end = NULL;
+    long low = strtol(range, &end, 10);
+    if (end == range || *end != '-' || low < 0) return -1;
+
+    const char *high_text = end + 1;
+    if (high_text[0] == '*' && high_text[1] == '\0') {
+        *range_low = low;
+        *next_low = -1;
+        *has_more = 0;
+        return 1;
+    }
+
+    long high = strtol(high_text, &end, 10);
+    if (end == high_text || *end != '\0' || high < low || high == LONG_MAX) return -1;
+
+    *range_low = low;
+    *next_low = high + 1;
+    *has_more = 1;
+    return 1;
+}
+
+int ldap_parse_memberof_continuation(const char *attr, long expected_low, long *next_low, int *has_more) {
+    long range_low = -1;
+    int parsed = ldap_parse_memberof_range(attr, &range_low, next_low, has_more);
+    if (parsed != 1) return parsed;
+    return range_low == expected_low ? 1 : -1;
+}
+
+static int collect_memberof_values(ADUser *user, struct berval **vals) {
+    if (ADUser_collect_groups(user, vals) != 0) {
+        log_error("Memory allocation failed for group membership.");
+        return -1;
+    }
+    return 0;
+}
+
+static int fetch_remaining_memberof_ranges(LDAP *ld, const char *dn, long next_low, ADUser *user) {
+    for (int attempts = 0; attempts < 128; attempts++) {
+        char range_attr[64];
+        snprintf(range_attr, sizeof(range_attr), "memberOf;range=%ld-*", next_low);
+        char *range_attrs[] = {range_attr, NULL};
+        LDAPMessage *range_result = NULL;
+
+        int rc = ldap_search_ext_s(ld,
+                                   dn,
+                                   LDAP_SCOPE_BASE,
+                                   "(objectClass=*)",
+                                   range_attrs,
+                                   0,
+                                   NULL,
+                                   NULL,
+                                   NULL,
+                                   LDAP_NO_LIMIT,
+                                   &range_result);
+        if (rc != LDAP_SUCCESS) {
+            log_error("LDAP ranged memberOf search failed: %s", ldap_err2string(rc));
+            if (range_result) ldap_msgfree(range_result);
+            return -1;
+        }
+
+        LDAPMessage *range_entry = ldap_first_entry(ld, range_result);
+        int found_range = 0;
+        int complete = 0;
+        int collect_failed = 0;
+        int range_start_invalid = 0;
+        long following_low = -1;
+
+        if (range_entry) {
+            BerElement *ber = NULL;
+            for (char *attr = ldap_first_attribute(ld, range_entry, &ber);
+                 attr != NULL;
+                 attr = ldap_next_attribute(ld, range_entry, ber)) {
+                long candidate_low = -1;
+                int more = 0;
+                int continuation = ldap_parse_memberof_continuation(attr, next_low, &candidate_low, &more);
+                if (continuation == 1) {
+                    struct berval **vals = ldap_get_values_len(ld, range_entry, attr);
+                    if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
+                    if (vals) ldap_value_free_len(vals);
+                    found_range = 1;
+                    complete = !more;
+                    following_low = candidate_low;
+                } else if (continuation == -1) {
+                    range_start_invalid = 1;
+                }
+                ldap_memfree(attr);
+            }
+            if (ber) ber_free(ber, 0);
+        }
+        ldap_msgfree(range_result);
+
+        if (collect_failed) return -1;
+        if (range_start_invalid) {
+            log_error("LDAP ranged memberOf response did not start at the requested offset.");
+            return -1;
+        }
+        if (complete) return 0;
+        if (!found_range) {
+            log_error("LDAP ranged memberOf search returned no range values.");
+            return -1;
+        }
+        if (following_low <= next_low) {
+            log_error("LDAP ranged memberOf search did not advance; stopping retrieval.");
+            return -1;
+        }
+        next_low = following_low;
+    }
+
+    log_error("LDAP ranged memberOf retrieval exceeded the safety limit.");
+    return -1;
+}
+
+static int parse_user_entry(LDAP *ld, LDAPMessage *entry, ADUser *user) {
+    user->primaryGroupID = -1;
+
+    char *dn = ldap_get_dn(ld, entry);
+    if (dn) {
+        user->dn = strdup(dn);
+        ldap_memfree(dn);
+    }
+
+    BerElement *ber = NULL;
+    char *attr;
+    int memberof_has_more = 0;
+    int collect_failed = 0;
+    int memberof_range_invalid = 0;
+    long memberof_next_low = -1;
+
+    for (attr = ldap_first_attribute(ld, entry, &ber);
+         attr != NULL;
+         attr = ldap_next_attribute(ld, entry, ber)) {
+
+        struct berval **vals = ldap_get_values_len(ld, entry, attr);
+        int memberof_continuation = ldap_parse_memberof_continuation(attr, 0, &memberof_next_low, &memberof_has_more);
+        if (memberof_continuation == -1) memberof_range_invalid = 1;
+
+        if (vals && vals[0]) {
+            if (strcasecmp(attr, "memberOf") == 0) {
+                if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
+            } else if (memberof_continuation == 1) {
+                if (collect_memberof_values(user, vals) != 0) collect_failed = 1;
+            } else {
+                ADUser_apply_ldap_attribute(user, attr, vals);
+            }
+        }
+        if (vals) {
+            ldap_value_free_len(vals);
+        }
+        ldap_memfree(attr);
+    }
+
+    if (ber) {
+        ber_free(ber, 0);
+    }
+
+    if (collect_failed) return -1;
+    if (memberof_range_invalid) {
+        log_error("LDAP initial ranged memberOf response did not start at zero.");
+        return -1;
+    }
+
+    if (memberof_has_more) {
+        if (!user->dn) {
+            log_error("LDAP ranged memberOf retrieval requires an entry DN.");
+            return -1;
+        }
+        if (fetch_remaining_memberof_ranges(ld, user->dn, memberof_next_low, user) != 0) {
+            return -1;
+        }
+    }
+
+    return 0;
+}
+
+static int append_page_entries(LDAP *ld, LDAPMessage *result,
+                               ADUser **users, int *count, int *cap) {
+    LDAPMessage *entry;
+
+    for (entry = ldap_first_entry(ld, result);
+         entry != NULL;
+         entry = ldap_next_entry(ld, entry)) {
+        if (*count == *cap) {
+            int new_cap = *cap ? *cap * 2 : ACLGUARD_LDAP_PAGE_SIZE;
+            ADUser *grown = realloc(*users, (size_t)new_cap * sizeof(ADUser));
+            if (!grown) {
+                log_error("Memory allocation failed for ADUser list.");
+                return -1;
+            }
+            memset(grown + *cap, 0, (size_t)(new_cap - *cap) * sizeof(ADUser));
+            *users = grown;
+            *cap = new_cap;
+        }
+        if (parse_user_entry(ld, entry, &(*users)[*count]) != 0) {
+            ADUser_free(&(*users)[*count]);
+            return -1;
+        }
+        (*count)++;
+    }
+    return 0;
+}
+
 ADUser *fetch_real_users(const Config *config, int *count_out) {
     LDAP *ld = NULL;
-    LDAPMessage *result = NULL, *entry = NULL;
-    char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", NULL};
+    LDAPMessage *result = NULL;
+    char *attrs[] = {"cn", "mail", "sAMAccountName", "uid", "memberOf", "primaryGroupID", "servicePrincipalName", "userAccountControl", "objectClass", NULL};
     int rc;
 
     *count_out = 0;
@@ -168,6 +813,24 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
     rc = ldap_initialize(&ld, config->ldap_uri);
     if (rc != LDAP_SUCCESS) {
         log_error("LDAP initialization failed: %s", ldap_err2string(rc));
+        return NULL;
+    }
+
+    // Paged results is an LDAPv3 control; libldap refuses controls on v2.
+    int version = LDAP_VERSION3;
+    rc = ldap_set_option(ld, LDAP_OPT_PROTOCOL_VERSION, &version);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP protocol version setup failed: %s", ldap_err2string(rc));
+        ldap_unbind_ext_s(ld, NULL, NULL);
+        return NULL;
+    }
+
+    // libldap merges chased referral results into one response and drops the
+    // paging cookie, which would end the loop after the first page.
+    rc = ldap_set_option(ld, LDAP_OPT_REFERRALS, LDAP_OPT_OFF);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP referral setup failed: %s", ldap_err2string(rc));
+        ldap_unbind_ext_s(ld, NULL, NULL);
         return NULL;
     }
 
@@ -190,134 +853,124 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         return NULL;
     }
 
-    // 4. Perform search - try multiple approaches for compatibility
-    // First try: Search for users with person objectClass (OpenLDAP)
-    rc = ldap_search_ext_s(ld,
-                           config->base_dn,
-                           LDAP_SCOPE_SUBTREE,
-                           "(objectClass=person)",
-                           attrs,
-                           0,
-                           NULL,
-                           NULL,
-                           NULL,
-                           LDAP_NO_LIMIT,
-                           &result);
-    
-    if (rc != LDAP_SUCCESS) {
-        // Fallback 1: Retry same base DN with user objectClass (AD-style)
+    // 4. Paged subtree search (RFC 2696). Any non-success result, including
+    // size/time limits, is fatal: a partial directory must never be reported
+    // as a clean audit.
+    ADUser *users = NULL;
+    int num_entries = 0;
+    int cap = 0;
+    int skipped_refs = 0;
+    struct berval *cookie = NULL;
+
+    do {
+        LDAPControl *page_ctrl = NULL;
+        LDAPControl *server_ctrls[2] = {NULL, NULL};
+        LDAPControl **resp_ctrls = NULL;
+        int result_code = LDAP_SUCCESS;
+
+        rc = ldap_create_page_control(ld, ACLGUARD_LDAP_PAGE_SIZE, cookie, 0, &page_ctrl);
+        if (rc != LDAP_SUCCESS) {
+            log_error("LDAP paged results control failed: %s", ldap_err2string(rc));
+            goto fail;
+        }
+        server_ctrls[0] = page_ctrl;
+
+        result = NULL;
         rc = ldap_search_ext_s(ld,
                                config->base_dn,
                                LDAP_SCOPE_SUBTREE,
-                               "(objectClass=user)",
+                               "(objectClass=person)",
                                attrs,
                                0,
-                               NULL,
+                               server_ctrls,
                                NULL,
                                NULL,
                                LDAP_NO_LIMIT,
                                &result);
-        
+        ldap_control_free(page_ctrl);
         if (rc != LDAP_SUCCESS) {
-            // Fallback 2: Try base DN with BASE scope
-            rc = ldap_search_ext_s(ld,
-                                   config->base_dn,
-                                   LDAP_SCOPE_BASE,
-                                   "(objectClass=*)",
-                                   attrs,
-                                   0,
-                                   NULL,
-                                   NULL,
-                                   NULL,
-                                   LDAP_NO_LIMIT,
-                                   &result);
-            
-            if (rc != LDAP_SUCCESS) {
-                log_error("LDAP search failed: %s", ldap_err2string(rc));
-                ldap_unbind_ext_s(ld, NULL, NULL);
-                return NULL;
+            log_error("LDAP search failed: %s", ldap_err2string(rc));
+            if (rc == LDAP_SIZELIMIT_EXCEEDED || rc == LDAP_TIMELIMIT_EXCEEDED ||
+                rc == LDAP_ADMINLIMIT_EXCEEDED || rc == LDAP_TIMEOUT) {
+                log_error("Directory results are incomplete; refusing to report a partial audit.");
             }
-        }
-    }
-
-    // 5. Count results
-    int num_entries = ldap_count_entries(ld, result);
-    if (num_entries <= 0) {
-        ldap_msgfree(result);
-        ldap_unbind_ext_s(ld, NULL, NULL);
-        return NULL;
-    }
-
-    ADUser *users = calloc(num_entries, sizeof(ADUser));
-    if (!users) {
-        log_error("Memory allocation failed for ADUser list.");
-        ldap_msgfree(result);
-        ldap_unbind_ext_s(ld, NULL, NULL);
-        return NULL;
-    }
-
-    // 6. Extract CN and mail attributes
-    int i = 0;
-    for (entry = ldap_first_entry(ld, result);
-         entry != NULL && i < num_entries;
-         entry = ldap_next_entry(ld, entry), i++) {
-
-        char *dn = ldap_get_dn(ld, entry);
-        if (dn) {
-            users[i].dn = strdup(dn);
-            ldap_memfree(dn);
+            goto fail;
         }
 
-        BerElement *ber = NULL;
-        char *attr;
-        struct berval **vals;
+        rc = ldap_parse_result(ld, result, &result_code, NULL, NULL, NULL, &resp_ctrls, 0);
+        if (rc != LDAP_SUCCESS || result_code != LDAP_SUCCESS) {
+            log_error("LDAP search result invalid: %s",
+                      ldap_err2string(rc != LDAP_SUCCESS ? rc : result_code));
+            ldap_controls_free(resp_ctrls);
+            goto fail;
+        }
 
-        for (attr = ldap_first_attribute(ld, entry, &ber);
-             attr != NULL;
-             attr = ldap_next_attribute(ld, entry, ber)) {
+        int refs = ldap_count_references(ld, result);
+        if (refs > 0) skipped_refs += refs;
 
-            vals = ldap_get_values_len(ld, entry, attr);
-            if (vals && vals[0]) {
-                if (strcmp(attr, "cn") == 0) {
-                    users[i].cn = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                } else if (strcmp(attr, "mail") == 0) {
-                    users[i].mail = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                } else if (strcmp(attr, "sAMAccountName") == 0 || strcmp(attr, "uid") == 0) {
-                    // Use sAMAccountName for AD or uid for OpenLDAP
-                    if (!users[i].username) {  // Only set if not already set
-                        users[i].username = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                    }
-                } else if (strcmp(attr, "memberOf") == 0) {
-                    // Handle multiple group memberships
-                    if (!users[i].memberOf) {
-                        users[i].memberOf = strndup(vals[0]->bv_val, vals[0]->bv_len);
-                    } else {
-                        // Append additional groups
-                        size_t temp_sz = strlen(users[i].memberOf) + vals[0]->bv_len + 2;
-                        char *temp = malloc(temp_sz);
-                        snprintf(temp, temp_sz, "%s,%s", users[i].memberOf, vals[0]->bv_val);
-                        free(users[i].memberOf);
-                        users[i].memberOf = temp;
-                    }
+        if (append_page_entries(ld, result, &users, &num_entries, &cap) != 0) {
+            ldap_controls_free(resp_ctrls);
+            goto fail;
+        }
+
+        ber_bvfree(cookie);
+        cookie = NULL;
+        LDAPControl *page_resp = ldap_control_find(LDAP_CONTROL_PAGEDRESULTS, resp_ctrls, NULL);
+        if (page_resp) {
+            ber_int_t estimate = 0;
+            struct berval next = {0, NULL};
+            rc = ldap_parse_pageresponse_control(ld, page_resp, &estimate, &next);
+            if (rc != LDAP_SUCCESS) {
+                log_error("LDAP paged results response invalid: %s", ldap_err2string(rc));
+                ldap_controls_free(resp_ctrls);
+                goto fail;
+            }
+            if (next.bv_len > 0) {
+                cookie = ber_bvdup(&next);
+                if (!cookie) {
+                    log_error("Memory allocation failed for LDAP page cookie.");
+                    ber_memfree(next.bv_val);
+                    ldap_controls_free(resp_ctrls);
+                    goto fail;
                 }
             }
-            if (vals) {
-                ldap_value_free_len(vals);
-            }
-            ldap_memfree(attr);
+            ber_memfree(next.bv_val);
         }
+        ldap_controls_free(resp_ctrls);
+        ldap_msgfree(result);
+        result = NULL;
+    } while (cookie != NULL);
 
-        if (ber) {
-            ber_free(ber, 0);
-        }
-        
-        // Analyze user permissions based on group memberships
+    // Group SID reads run only after paging completes so no other operation
+    // is interleaved with the paged search on this connection.
+    WellKnownGroup *known_groups = NULL;
+    int known_count = load_well_known_groups(ld, config->base_dn, &known_groups);
+    for (int i = 0; i < num_entries; i++) {
+        resolve_group_rids(ld, &users[i], known_groups, known_count);
         analyze_user_permissions(&users[i]);
     }
-
-    ldap_msgfree(result);
+    well_known_groups_free(known_groups, known_count);
     ldap_unbind_ext_s(ld, NULL, NULL);
+
+    if (skipped_refs > 0) {
+        fprintf(stderr,
+                "warning: %d LDAP search reference(s) to other naming contexts were not followed.\n",
+                skipped_refs);
+    }
+
+    if (num_entries == 0) {
+        log_error("LDAP search returned no user entries.");
+        free(users);
+        return NULL;
+    }
 
     *count_out = num_entries;
     return users;
+
+fail:
+    ber_bvfree(cookie);
+    ldap_msgfree(result);
+    ldap_unbind_ext_s(ld, NULL, NULL);
+    ADUser_list_free(users, num_entries);
+    return NULL;
 }
