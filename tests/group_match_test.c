@@ -154,7 +154,8 @@ int main(void) {
     u.memberOf = calloc(4, sizeof(char *));
     for (int i = 0; i < 4; i++) u.memberOf[i] = strdup(inv[i]);
     u.memberOfCount = 4;
-    resolve_group_rids(NULL, &u, known, 1);
+    GroupRidCache rid_cache = {0};
+    resolve_group_rids(NULL, &u, known, 1, &rid_cache);
     CHECK(u.group_rids && u.group_rids[0] == 512, "inventory DN matches after normalization");
     CHECK(u.group_rids && u.group_rids[1] == -1, "same-named group outside inventory is a look-alike");
     CHECK(u.group_rids && u.group_rids[2] == 0, "group missing from a partial inventory stays unknown");
@@ -162,7 +163,19 @@ int main(void) {
     analyze_user_permissions(&u);
     CHECK(u.perms.isAdmin && u.risk == 80, "real DA plus name-matched EA, look-alike ignored");
     ADUser_free(&u);
+    group_rid_cache_free(&rid_cache);
     free(known[0].dn);
+
+    GroupRidCache direct_cache = {0};
+    int cached_rid = 0;
+    CHECK(group_rid_cache_store(&direct_cache, "cn=enterprise admins,cn=users,dc=corp,dc=local", -1) == 0,
+          "store a negative group RID lookup");
+    CHECK(group_rid_cache_find(&direct_cache, "CN=ENTERPRISE ADMINS,CN=USERS,DC=CORP,DC=LOCAL", &cached_rid) &&
+          cached_rid == -1, "group RID cache lookup is case-insensitive");
+    CHECK(group_rid_cache_store(&direct_cache, "cn=enterprise admins,cn=users,dc=corp,dc=local", 519) == 0 &&
+          direct_cache.count == 1, "duplicate cache entries are not stored");
+    group_rid_cache_free(&direct_cache);
+    CHECK(direct_cache.entries == NULL && direct_cache.count == 0, "group RID cache frees entries");
 
     unsigned char buf[64];
     uint32_t builtin_admins[] = {32, 544};
