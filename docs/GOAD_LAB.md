@@ -33,13 +33,13 @@ cd GOAD
 
 Provisioning takes a long time and occasionally fails part way; GOAD's interactive mode (`./goad.sh`, then `?`) can resume provisioning on an existing instance. Take a VM snapshot once provisioning completes so the lab can be reset after destructive tests.
 
-With `-ip 192.168.56`, GOAD-Light's inventory assigns these addresses. They are inventory defaults, not live facts: confirm each DC's address on the VM (`ipconfig`) and its base DN (`(Get-ADDomain).DistinguishedName`) before using them.
+With `-ip 198.51.100`, GOAD-Light's inventory assigns these addresses (RFC 5737 documentation subnet shown; substitute your isolated lab subnet). They are inventory defaults, not live facts: confirm each DC's address on the VM (`ipconfig`) and its base DN (`(Get-ADDomain).DistinguishedName`) before using them.
 
 | VM | IP | Role | Domain | ACLGuard base DN |
 | --- | --- | --- | --- | --- |
-| DC01 (kingslanding) | 192.168.56.10 | Forest root DC | `sevenkingdoms.local` | `DC=sevenkingdoms,DC=local` |
-| DC02 (winterfell) | 192.168.56.11 | Child domain DC | `north.sevenkingdoms.local` | `DC=north,DC=sevenkingdoms,DC=local` |
-| SRV02 (castelblack) | 192.168.56.22 | Member server (MSSQL, IIS) | `north.sevenkingdoms.local` | - |
+| DC01 (kingslanding) | 198.51.100.10 | Forest root DC | `sevenkingdoms.local` | `DC=sevenkingdoms,DC=local` |
+| DC02 (winterfell) | 198.51.100.11 | Child domain DC | `north.sevenkingdoms.local` | `DC=north,DC=sevenkingdoms,DC=local` |
+| SRV02 (castelblack) | 198.51.100.22 | Member server (MSSQL, IIS) | `north.sevenkingdoms.local` | - |
 
 ACLGuard does not follow referrals, so audit each domain against its own DC: pointing the root-domain DC at `DC=sevenkingdoms,DC=local` does not include `north` users and prints a skipped-reference warning.
 
@@ -63,7 +63,7 @@ From an ACLGuard checkout on the client (install the build dependencies from the
 ```bash
 cd /path/to/Lant3rn
 make clean && make
-export ACLGUARD_LDAP_URI="ldap://192.168.56.11:389"
+export ACLGUARD_LDAP_URI="ldap://198.51.100.11:389"
 export ACLGUARD_BIND_DN="CN=lant3rn.reader,CN=Users,DC=north,DC=sevenkingdoms,DC=local"
 export ACLGUARD_BASE_DN="DC=north,DC=sevenkingdoms,DC=local"
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW; echo
