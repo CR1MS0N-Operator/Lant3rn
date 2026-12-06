@@ -26,6 +26,6 @@ typedef struct {
 
 // Function declarations
 void Config_free(Config *config);
-int load_env_config(Config *config);
+void load_env_config(Config *config);
 
 #endif // CONFIG_H
