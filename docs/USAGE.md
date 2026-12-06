@@ -109,14 +109,17 @@ Subcommand JSON is an object with `summary` and `data` fields; the fields inside
 ./aclguard --mock alerts --recent --json > alerts.json
 ```
 
-Legacy exports remain available but are deprecated. They query live LDAP and write per-user records, not the subcommand envelope. Keep the three non-secret connection variables from the directory setup above, then prompt for the password again (the earlier example unsets it). In the current C CLI, the legacy flags work only without filename arguments: a filename is incorrectly parsed as a subcommand and rejected as an unknown command. Run the bare flags, let the CLI write its default filenames, then move those files if names or locations matter:
+Legacy exports remain available but are deprecated. They query live LDAP and write per-user records, not the subcommand envelope. Keep the three non-secret connection variables from the directory setup above, then prompt for the password again (the earlier example unsets it). In the current C CLI, the legacy flags work only without filename arguments: a filename is incorrectly parsed as a subcommand and rejected as an unknown command. Run the bare flags under a private umask, let the CLI write its default filenames, then move those files if names or locations matter. Moving a file does not tighten permissions it already has:
 
 ```bash
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
 echo
 export ACLGUARD_BIND_PW
 export_dir="$(mktemp -d)"
-./aclguard --export-json --export-csv
+(
+  umask 077
+  ./aclguard --export-json --export-csv
+)
 mv aclguard_users.json "$export_dir/users.json"
 mv aclguard_users.csv "$export_dir/users.csv"
 unset ACLGUARD_BIND_PW

@@ -73,12 +73,16 @@ The GOAD runbook has concrete versions of the Active Directory checks, including
 
 ## Legacy exports in a lab
 
-The deprecated legacy export flags write per-user records. In the current C CLI they only work without filename arguments. Run them bare and move the default files:
+The deprecated legacy export flags write per-user records. In the current C CLI they only work without filename arguments. Run them bare under a private umask and move the default files; moving a file does not tighten permissions it already has:
 
 ```bash
-./aclguard --export-json --export-csv
-mv aclguard_users.json lab-users.json
-mv aclguard_users.csv lab-users.csv
+export_dir="$(mktemp -d)"
+(
+  umask 077
+  ./aclguard --export-json --export-csv
+)
+mv aclguard_users.json "$export_dir/lab-users.json"
+mv aclguard_users.csv "$export_dir/lab-users.csv"
 ```
 
 Treat those files as sensitive even when they contain only lab data. Remove them or reset the lab snapshot when finished.

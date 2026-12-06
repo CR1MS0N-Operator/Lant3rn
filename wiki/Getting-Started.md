@@ -96,12 +96,16 @@ What live collection means:
 
 ## Legacy exports
 
-`--export-json` and `--export-csv` are deprecated, but still query live LDAP and write per-user records. In the current C CLI they only work without filename arguments; a filename is parsed as an unknown command. Use the bare flags and move the default outputs afterward:
+`--export-json` and `--export-csv` are deprecated, but still query live LDAP and write per-user records. In the current C CLI they only work without filename arguments; a filename is parsed as an unknown command. Use the bare flags under a private umask and move the default outputs afterward; moving a file does not tighten permissions it already has:
 
 ```bash
-./aclguard --export-json --export-csv
-mv aclguard_users.json users.json
-mv aclguard_users.csv users.csv
+export_dir="$(mktemp -d)"
+(
+  umask 077
+  ./aclguard --export-json --export-csv
+)
+mv aclguard_users.json "$export_dir/users.json"
+mv aclguard_users.csv "$export_dir/users.csv"
 ```
 
 For automation, prefer subcommand JSON such as `./aclguard alerts --recent --json`.
