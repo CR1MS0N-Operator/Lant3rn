@@ -94,11 +94,7 @@ static void print_usage(const char *prog) {
 
 static int load_ldap_users(ADUser **users_out, int *count_out, double *scan_seconds_out) {
     Config config = {0};
-    if (load_env_config(&config) != 0) {
-        fprintf(stderr, "Failed to load configuration from environment.\n");
-        Config_free(&config);
-        return 1;
-    }
+    load_env_config(&config);
 
     if (!config.ldap_uri || !config.bind_dn || !config.bind_pw || !config.base_dn ||
         strlen(config.ldap_uri) == 0 || strlen(config.bind_dn) == 0 ||
