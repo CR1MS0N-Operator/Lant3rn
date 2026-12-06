@@ -219,18 +219,71 @@ static int word_ends_at(const char *end) {
            (islower((unsigned char)end[-1]) || islower((unsigned char)end[1]));
 }
 
-// Case-insensitive match of word as a whole word (optionally plural) inside
-// a group name; CamelCase transitions count as word boundaries.
-static int name_has_word(const char *name, const char *word) {
-    size_t wlen = strlen(word);
+enum {
+    KW_HELP_DESK      = 1U << 0,
+    KW_HELPDESK       = 1U << 1,
+    KW_PASSWORD_RESET = 1U << 2,
+    KW_SERVICE        = 1U << 3,
+    KW_SQL            = 1U << 4,
+    KW_IIS            = 1U << 5,
+    KW_EXCHANGE       = 1U << 6,
+    KW_DELEGATION     = 1U << 7,
+    KW_SECRET         = 1U << 8,
+    KW_READ           = 1U << 9,
+    KW_READER         = 1U << 10,
+    KW_WRITE          = 1U << 11,
+    KW_WRITER         = 1U << 12
+};
+
+static int word_matches_at(const char *p, const char *word, size_t wlen) {
+    if (strncasecmp(p, word, wlen) != 0) return 0;
+    const char *after = p + wlen;
+    if (word_ends_at(after)) return 1;
+    return (*after == 's' || *after == 'S') && word_ends_at(after + 1);
+}
+
+// Case-insensitive scan for whole words (optionally plural) inside a group
+// name; CamelCase transitions count as word boundaries. One pass tests every
+// keyword whose first letter matches the current boundary position.
+static unsigned int scan_group_keywords(const char *name) {
+    unsigned int matches = 0;
     for (const char *p = name; *p; p++) {
         if (!word_starts_at(name, p)) continue;
-        if (strncasecmp(p, word, wlen) != 0) continue;
-        const char *after = p + wlen;
-        if (word_ends_at(after)) return 1;
-        if ((*after == 's' || *after == 'S') && word_ends_at(after + 1)) return 1;
+        switch (tolower((unsigned char)*p)) {
+            case 'h':
+                if (word_matches_at(p, "Help Desk", sizeof("Help Desk") - 1)) matches |= KW_HELP_DESK;
+                if (word_matches_at(p, "Helpdesk", sizeof("Helpdesk") - 1)) matches |= KW_HELPDESK;
+                break;
+            case 'p':
+                if (word_matches_at(p, "Password Reset", sizeof("Password Reset") - 1)) matches |= KW_PASSWORD_RESET;
+                break;
+            case 's':
+                if (word_matches_at(p, "Service", sizeof("Service") - 1)) matches |= KW_SERVICE;
+                if (word_matches_at(p, "SQL", sizeof("SQL") - 1)) matches |= KW_SQL;
+                if (word_matches_at(p, "Secret", sizeof("Secret") - 1)) matches |= KW_SECRET;
+                break;
+            case 'i':
+                if (word_matches_at(p, "IIS", sizeof("IIS") - 1)) matches |= KW_IIS;
+                break;
+            case 'e':
+                if (word_matches_at(p, "Exchange", sizeof("Exchange") - 1)) matches |= KW_EXCHANGE;
+                break;
+            case 'd':
+                if (word_matches_at(p, "Delegation", sizeof("Delegation") - 1)) matches |= KW_DELEGATION;
+                break;
+            case 'r':
+                if (word_matches_at(p, "Read", sizeof("Read") - 1)) matches |= KW_READ;
+                if (word_matches_at(p, "Reader", sizeof("Reader") - 1)) matches |= KW_READER;
+                break;
+            case 'w':
+                if (word_matches_at(p, "Write", sizeof("Write") - 1)) matches |= KW_WRITE;
+                if (word_matches_at(p, "Writer", sizeof("Writer") - 1)) matches |= KW_WRITER;
+                break;
+            default:
+                break;
+        }
     }
-    return 0;
+    return matches;
 }
 
 // rid > 0: group's SID is that well-known RID; rid < 0: the name copies a
@@ -251,22 +304,21 @@ static int classify_group(const char *cn, int rid) {
     }
 
     int flags = 0;
-    if (name_has_word(cn, "Help Desk") || name_has_word(cn, "Helpdesk") ||
-        name_has_word(cn, "Password Reset")) {
+    unsigned int keywords = scan_group_keywords(cn);
+    if (keywords & (KW_HELP_DESK | KW_HELPDESK | KW_PASSWORD_RESET)) {
         flags |= GRP_RESET;
     }
-    if (name_has_word(cn, "Service") || name_has_word(cn, "SQL") ||
-        name_has_word(cn, "IIS") || name_has_word(cn, "Exchange")) {
+    if (keywords & (KW_SERVICE | KW_SQL | KW_IIS | KW_EXCHANGE)) {
         flags |= GRP_SERVICE;
     }
-    if (name_has_word(cn, "Delegation")) {
+    if (keywords & KW_DELEGATION) {
         flags |= GRP_DELEGATION;
     }
-    if (name_has_word(cn, "Secret")) {
-        if (name_has_word(cn, "Read") || name_has_word(cn, "Reader")) {
+    if (keywords & KW_SECRET) {
+        if (keywords & (KW_READ | KW_READER)) {
             flags |= GRP_READ_SECRET;
         }
-        if (name_has_word(cn, "Write") || name_has_word(cn, "Writer")) {
+        if (keywords & (KW_WRITE | KW_WRITER)) {
             flags |= GRP_WRITE_SECRET;
         }
     }
