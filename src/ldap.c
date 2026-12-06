@@ -185,7 +185,32 @@ static char *group_cn_from_dn(const char *dn) {
     LDAPDN parsed = NULL;
     char *cn = NULL;
 
-    if (!dn || ldap_str2dn(dn, &parsed, LDAP_DN_FORMAT_LDAPV3) != LDAP_SUCCESS) {
+    if (!dn) return NULL;
+
+    // Most memberOf values are simple CN-first DNs with no escaping or
+    // multi-valued RDN syntax. Copy those directly and leave every input
+    // using DN escaping or unusual syntax to libldap's full parser below.
+    if ((dn[0] == 'C' || dn[0] == 'c') &&
+        (dn[1] == 'N' || dn[1] == 'n') && dn[2] == '=') {
+        const char *value = dn + 3;
+        const char *end = value;
+        int simple = *value != '\0' && *value != ' ' && *value != '#';
+
+        while (simple && *end && *end != ',') {
+            unsigned char c = (unsigned char)*end;
+            if (c < 0x20 || c == 0x7f || c == '\\' || c == '+' || c == '"' ||
+                c == '<' || c == '>' || c == ';' || c == '=') {
+                simple = 0;
+            } else {
+                end++;
+            }
+        }
+        if (simple && end > value && end[-1] != ' ') {
+            return strndup(value, (size_t)(end - value));
+        }
+    }
+
+    if (ldap_str2dn(dn, &parsed, LDAP_DN_FORMAT_LDAPV3) != LDAP_SUCCESS) {
         return NULL;
     }
     if (parsed && parsed[0]) {
