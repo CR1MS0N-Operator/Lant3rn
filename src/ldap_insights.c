@@ -111,8 +111,7 @@ static struct json_object *build_alerts(ADUser *users,
                                         int count,
                                         struct json_object **counts_out,
                                         StringList *kerb_ids,
-                                        StringList *admin_ids,
-                                        StringList *enum_ids) {
+                                        StringList *admin_ids) {
     struct json_object *recent = json_object_new_array();
     struct json_object *counts = json_object_new_object();
     json_object_object_add(counts, "critical", json_object_new_int(0));
@@ -160,7 +159,6 @@ static struct json_object *build_alerts(ADUser *users,
             char id[32];
             snprintf(id, sizeof(id), "AL-LDAP-%04d", alert_index++);
             add_alert(recent, counts, id, "Unusual LDAP Enumeration", "medium", time_buf, username, "ldap", "High volume group membership detected.");
-            list_push(enum_ids, id);
         }
     }
     free(sorted);
@@ -304,12 +302,11 @@ static struct json_object *build_incidents(StringList *kerb_ids,
 }
 
 int ldap_status_output(ADUser *users, int count, int json_output) {
-    StringList kerb_ids, admin_ids, enum_ids;
+    StringList kerb_ids, admin_ids;
     list_init(&kerb_ids);
     list_init(&admin_ids);
-    list_init(&enum_ids);
     struct json_object *counts = NULL;
-    struct json_object *recent = build_alerts(users, count, &counts, &kerb_ids, &admin_ids, &enum_ids);
+    struct json_object *recent = build_alerts(users, count, &counts, &kerb_ids, &admin_ids);
 
     char time_buf[32];
     current_time_rfc3339(time_buf, sizeof(time_buf));
@@ -354,17 +351,15 @@ int ldap_status_output(ADUser *users, int count, int json_output) {
     json_object_put(root);
     list_free(&kerb_ids);
     list_free(&admin_ids);
-    list_free(&enum_ids);
     return 0;
 }
 
 int ldap_alerts_recent_output(ADUser *users, int count, int json_output) {
-    StringList kerb_ids, admin_ids, enum_ids;
+    StringList kerb_ids, admin_ids;
     list_init(&kerb_ids);
     list_init(&admin_ids);
-    list_init(&enum_ids);
     struct json_object *counts = NULL;
-    struct json_object *recent = build_alerts(users, count, &counts, &kerb_ids, &admin_ids, &enum_ids);
+    struct json_object *recent = build_alerts(users, count, &counts, &kerb_ids, &admin_ids);
 
     struct json_object *root = json_object_new_object();
     int total = (int)json_object_array_length(recent);
@@ -416,17 +411,15 @@ int ldap_alerts_recent_output(ADUser *users, int count, int json_output) {
     json_object_put(root);
     list_free(&kerb_ids);
     list_free(&admin_ids);
-    list_free(&enum_ids);
     return 0;
 }
 
 int ldap_correlate_attack_output(ADUser *users, int count, const char *attack, int json_output) {
-    StringList kerb_ids, admin_ids, enum_ids;
+    StringList kerb_ids, admin_ids;
     list_init(&kerb_ids);
     list_init(&admin_ids);
-    list_init(&enum_ids);
     struct json_object *counts = NULL;
-    struct json_object *recent = build_alerts(users, count, &counts, &kerb_ids, &admin_ids, &enum_ids);
+    struct json_object *recent = build_alerts(users, count, &counts, &kerb_ids, &admin_ids);
     char time_buf[32];
     current_time_rfc3339(time_buf, sizeof(time_buf));
 
@@ -456,7 +449,6 @@ int ldap_correlate_attack_output(ADUser *users, int count, const char *attack, i
         json_object_put(correlations);
         list_free(&kerb_ids);
         list_free(&admin_ids);
-        list_free(&enum_ids);
         return 1;
     }
 
@@ -485,17 +477,15 @@ int ldap_correlate_attack_output(ADUser *users, int count, const char *attack, i
     json_object_put(correlations);
     list_free(&kerb_ids);
     list_free(&admin_ids);
-    list_free(&enum_ids);
     return 0;
 }
 
 int ldap_analyze_incident_output(ADUser *users, int count, const char *incident_id, int json_output) {
-    StringList kerb_ids, admin_ids, enum_ids;
+    StringList kerb_ids, admin_ids;
     list_init(&kerb_ids);
     list_init(&admin_ids);
-    list_init(&enum_ids);
     struct json_object *counts = NULL;
-    struct json_object *recent = build_alerts(users, count, &counts, &kerb_ids, &admin_ids, &enum_ids);
+    struct json_object *recent = build_alerts(users, count, &counts, &kerb_ids, &admin_ids);
     char time_buf[32];
     current_time_rfc3339(time_buf, sizeof(time_buf));
 
@@ -516,7 +506,6 @@ int ldap_analyze_incident_output(ADUser *users, int count, const char *incident_
         json_object_put(correlations);
         list_free(&kerb_ids);
         list_free(&admin_ids);
-        list_free(&enum_ids);
         return 1;
     }
 
@@ -542,7 +531,6 @@ int ldap_analyze_incident_output(ADUser *users, int count, const char *incident_
         json_object_put(correlations);
         list_free(&kerb_ids);
         list_free(&admin_ids);
-        list_free(&enum_ids);
         return 1;
     }
 
@@ -574,7 +562,6 @@ int ldap_analyze_incident_output(ADUser *users, int count, const char *incident_
     json_object_put(correlations);
     list_free(&kerb_ids);
     list_free(&admin_ids);
-    list_free(&enum_ids);
     return 0;
 }
 
