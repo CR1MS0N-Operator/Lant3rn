@@ -36,7 +36,7 @@ include/
 ├── mock.h              # Mock data declarations
 └── term_escape.h       # Terminal escaping declarations
 
-tests/                  # csv_export_test, term_escape_test, test_memberof, group_match_test, ldap_insights_regression, smoke tests, test_runner
+tests/                  # csv_export_test, term_escape_test, test_memberof, group_match_test, ldap_insights_regression, smoke tests
 scripts/                # demo_mock.sh, simulate_kerberoasting.py
 data/mock/              # Mock fixtures
 ```
