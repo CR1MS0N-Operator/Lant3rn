@@ -518,9 +518,6 @@ void analyze_user_permissions(ADUser *user) {
     } else if (user->perms.hasServiceAcct) {
         user->mitre_attack = "T1558.003";
         user->mitre_name = "Kerberoasting";
-    } else if (user->perms.isPrivileged) {
-        user->mitre_attack = "T1078.002";
-        user->mitre_name = "Valid Accounts: Domain Accounts";
     }
 }
 
