@@ -18,8 +18,8 @@ This guide will help you set up a safe testing environment for ACLGuard, includi
 ├─────────────────────────────────────────────────────────────┤
 │  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────┐ │
 │  │   Arch Linux    │  │  Windows AD     │  │  Ubuntu     │ │
-│  │   (ACLGuard)    │  │  (192.168.56.10)│  │  OpenLDAP   │ │
-│  │                 │  │                 │  │(192.168.56.20)│ │
+│  │   (ACLGuard)    │  │  (198.51.100.10)│  │  OpenLDAP   │ │
+│  │                 │  │                 │  │(198.51.100.20)│ │
 │  └─────────────────┘  └─────────────────┘  └─────────────┘ │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -47,14 +47,14 @@ This guide will help you set up a safe testing environment for ACLGuard, includi
 - **OS**: Windows Server 2019/2022 or Windows 10/11 Pro
 - **RAM**: 4GB minimum
 - **Storage**: 50GB
-- **Network**: Static IP (e.g., 192.168.56.10)
+- **Network**: Static IP (e.g., 198.51.100.10)
 
 #### Installation Steps
 1. **Install Windows Server**
    ```powershell
    # Set static IP
-   New-NetIPAddress -IPAddress 192.168.56.10 -PrefixLength 24 -InterfaceAlias "Ethernet"
-   Set-DnsClientServerAddress -InterfaceAlias "Ethernet" -ServerAddresses 192.168.56.10
+   New-NetIPAddress -IPAddress 198.51.100.10 -PrefixLength 24 -InterfaceAlias "Ethernet"
+   Set-DnsClientServerAddress -InterfaceAlias "Ethernet" -ServerAddresses 198.51.100.10
    ```
 
 2. **Promote to Domain Controller**
@@ -99,7 +99,7 @@ This guide will help you set up a safe testing environment for ACLGuard, includi
 - **OS**: Ubuntu Server 20.04/22.04
 - **RAM**: 2GB minimum
 - **Storage**: 20GB
-- **Network**: Static IP (e.g., 192.168.56.20)
+- **Network**: Static IP (e.g., 198.51.100.20)
 
 #### Installation Steps
 1. **Install Ubuntu Server**
@@ -111,10 +111,10 @@ This guide will help you set up a safe testing environment for ACLGuard, includi
    #   version: 2
    #   ethernets:
    #     eth0:
-   #       addresses: [192.168.56.20/24]
-   #       gateway4: 192.168.56.1
+   #       addresses: [198.51.100.20/24]
+   #       gateway4: 198.51.100.1
    #       nameservers:
-   #         addresses: [192.168.56.10, 8.8.8.8]
+   #         addresses: [198.51.100.10, 8.8.8.8]
    
    sudo netplan apply
    ```
@@ -233,7 +233,7 @@ This guide will help you set up a safe testing environment for ACLGuard, includi
 ### AD Server Configuration
 Create `config_ad.env`:
 ```bash
-export ACLGUARD_LDAP_URI="ldap://192.168.56.10:389"
+export ACLGUARD_LDAP_URI="ldap://198.51.100.10:389"
 export ACLGUARD_BIND_DN="Administrator@example.local"
 export ACLGUARD_BIND_PW="your_password_here"
 export ACLGUARD_BASE_DN="dc=example,dc=local"
@@ -242,7 +242,7 @@ export ACLGUARD_BASE_DN="dc=example,dc=local"
 ### OpenLDAP Configuration
 Create `config_ldap.env`:
 ```bash
-export ACLGUARD_LDAP_URI="ldap://192.168.56.20:389"
+export ACLGUARD_LDAP_URI="ldap://198.51.100.20:389"
 export ACLGUARD_BIND_DN="cn=admin,dc=example,dc=com"
 export ACLGUARD_BIND_PW="your_password_here"
 export ACLGUARD_BASE_DN="dc=example,dc=com"
@@ -253,10 +253,10 @@ export ACLGUARD_BASE_DN="dc=example,dc=com"
 ### Test AD Connection
 ```bash
 # Test network connectivity
-ping 192.168.56.10
+ping 198.51.100.10
 
 # Test LDAP connection
-ldapsearch -x -H ldap://192.168.56.10:389 -D "Administrator@example.local" -w "your_password_here" -b "dc=example,dc=local" -s base "(objectClass=*)" dn
+ldapsearch -x -H ldap://198.51.100.10:389 -D "Administrator@example.local" -w "your_password_here" -b "dc=example,dc=local" -s base "(objectClass=*)" dn
 
 # Test ACLGuard
 source config_ad.env && ./aclguard
@@ -265,10 +265,10 @@ source config_ad.env && ./aclguard
 ### Test OpenLDAP Connection
 ```bash
 # Test network connectivity
-ping 192.168.56.20
+ping 198.51.100.20
 
 # Test LDAP connection
-ldapsearch -x -H ldap://192.168.56.20:389 -D "cn=admin,dc=example,dc=com" -w "your_password_here" -b "dc=example,dc=com" -s base "(objectClass=*)" dn
+ldapsearch -x -H ldap://198.51.100.20:389 -D "cn=admin,dc=example,dc=com" -w "your_password_here" -b "dc=example,dc=com" -s base "(objectClass=*)" dn
 
 # Test ACLGuard
 source config_ldap.env && ./aclguard
