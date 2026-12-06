@@ -1,12 +1,34 @@
 #include "export.h"
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <json-c/json.h>
 
 // Helper to safely return a string or "N/A"
 static const char* safe_str(const char* s) {
     return (s && strlen(s) > 0) ? s : "N/A";
+}
+
+// Exports contain directory intelligence. Create or truncate them without
+// following a symlink and force owner-only permissions even under a
+// permissive umask.
+static FILE *open_private_output(const char *filename) {
+    int flags = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC;
+#ifdef O_NOFOLLOW
+    flags |= O_NOFOLLOW;
+#endif
+    int fd = open(filename, flags, 0600);
+    if (fd < 0) return NULL;
+    if (fchmod(fd, 0600) != 0) {
+        close(fd);
+        return NULL;
+    }
+    FILE *fp = fdopen(fd, "w");
+    if (!fp) close(fd);
+    return fp;
 }
 
 static int csv_is_formula_trigger(char c) {
@@ -46,9 +68,9 @@ static void write_csv_field(FILE *fp, const char *value) {
 }
 
 void export_to_csv(const char *filename, ADUser *users, int count) {
-    FILE *fp = fopen(filename, "w");
+    FILE *fp = open_private_output(filename);
     if (!fp) {
-        perror("[ERROR] fopen failed");
+        perror("[ERROR] export open failed");
         return;
     }
 
@@ -112,9 +134,9 @@ void export_to_json(const char *filename, ADUser *users, int count) {
         json_object_array_add(jarray, juser);
     }
 
-    FILE *fp = fopen(filename, "w");
+    FILE *fp = open_private_output(filename);
     if (!fp) {
-        perror("[ERROR] fopen failed");
+        perror("[ERROR] export open failed");
         json_object_put(jarray);
         return;
     }

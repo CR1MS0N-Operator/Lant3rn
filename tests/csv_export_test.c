@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "export.h"
@@ -73,6 +74,11 @@ int main(void) {
         return 1;
     }
     close(fd);
+    if (chmod(path, 0644) != 0) {
+        perror("chmod");
+        unlink(path);
+        return 1;
+    }
 
     export_to_csv(path, &user, 1);
     actual = read_file(path);
@@ -81,6 +87,15 @@ int main(void) {
         failed = 1;
     } else if (strcmp(actual, expected) != 0) {
         fprintf(stderr, "unexpected CSV output:\n%s\n", actual);
+        failed = 1;
+    }
+
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        perror("stat");
+        failed = 1;
+    } else if ((st.st_mode & 0777) != 0600) {
+        fprintf(stderr, "exported CSV is not owner-only: mode %03o\n", st.st_mode & 0777);
         failed = 1;
     }
 
