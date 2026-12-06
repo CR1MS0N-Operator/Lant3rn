@@ -87,10 +87,16 @@ char *ADUser_memberOf_join(const ADUser *user, const char *delimiter) {
 
     char *joined = calloc(length, 1);
     if (!joined) return NULL;
+    char *cursor = joined;
     for (int i = 0; i < user->memberOfCount; i++) {
         if (!user->memberOf[i]) continue;
-        if (joined[0] != '\0') strcat(joined, delimiter);
-        strcat(joined, user->memberOf[i]);
+        if (cursor != joined) {
+            memcpy(cursor, delimiter, delimiter_len);
+            cursor += delimiter_len;
+        }
+        size_t group_len = strlen(user->memberOf[i]);
+        memcpy(cursor, user->memberOf[i], group_len);
+        cursor += group_len;
     }
     return joined;
 }
