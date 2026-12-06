@@ -26,6 +26,43 @@ static ADUser analyze_one(const char *dn, int rid) {
     return u;
 }
 
+static char *parser_cn_from_dn(const char *dn) {
+    LDAPDN parsed = NULL;
+    char *cn = NULL;
+
+    if (ldap_str2dn(dn, &parsed, LDAP_DN_FORMAT_LDAPV3) != LDAP_SUCCESS) {
+        return NULL;
+    }
+    if (parsed && parsed[0]) {
+        for (int i = 0; parsed[0][i]; i++) {
+            LDAPAVA *ava = parsed[0][i];
+            if (ava->la_attr.bv_len == 2 &&
+                strncasecmp(ava->la_attr.bv_val, "CN", 2) == 0 &&
+                !(ava->la_flags & LDAP_AVA_BINARY)) {
+                cn = strndup(ava->la_value.bv_val, ava->la_value.bv_len);
+                break;
+            }
+        }
+    }
+    ldap_dnfree(parsed);
+    return cn;
+}
+
+static void check_cn_matches_parser(const char *dn, int *failures) {
+    char *expected = parser_cn_from_dn(dn);
+    char *actual = group_cn_from_dn(dn);
+    int same = (!expected && !actual) ||
+               (expected && actual && strcmp(expected, actual) == 0);
+
+    if (!same) {
+        fprintf(stderr, "FAIL: CN extraction mismatch for %s: got %s, want %s\n",
+                dn, actual ? actual : "(null)", expected ? expected : "(null)");
+        (*failures)++;
+    }
+    free(expected);
+    free(actual);
+}
+
 static struct berval *make_sid(unsigned char *buf, const uint32_t *subs, int n) {
     static struct berval bv;
     buf[0] = 1;
@@ -46,6 +83,31 @@ static struct berval *make_sid(unsigned char *buf, const uint32_t *subs, int n) 
 int main(void) {
     int failures = 0;
     ADUser u;
+    const char *dn_cases[] = {
+        "CN=DnsAdmins",
+        "CN=DnsAdmins,CN=Users,DC=corp,DC=local",
+        "cn=DnsAdmins,cn=users,dc=corp,dc=local",
+        "CN=Dns Admins,OU=Group-1,DC=corp,DC=local",
+        "CN=DnsAdmins,OU=,DC=corp",
+        "CN= DnsAdmins,OU=x,DC=corp",
+        "CN=DnsAdmins ,OU=x,DC=corp",
+        "CN=#414243,OU=x,DC=corp",
+        "CN=Admins\\, Domain,OU=Groups,DC=corp,DC=local",
+        "CN=DnsAdmins,OU=x+DC=y,DC=corp",
+        "CN=DnsAdmins,1.2.3=x,DC=corp",
+        "CN=DnsAdmins,CN =Users,DC=corp",
+        "CN=DnsAdmins,CN=Users ,DC=corp",
+        "CN=DésAdmins,OU=x,DC=corp",
+        "CN=DnsAdmins,broken",
+        "CN=DnsAdmins,",
+        "CN=DnsAdmins,CN=Users,DC=corp,DC=local,",
+        "CN=DnsAdmins,,DC=corp",
+        "CN=DnsAdmins,OU=x;y,DC=corp",
+        "CN=DnsAdmins,OU=x+y,DC=corp",
+    };
+    for (size_t i = 0; i < sizeof(dn_cases) / sizeof(dn_cases[0]); i++) {
+        check_cn_matches_parser(dn_cases[i], &failures);
+    }
 
     u = analyze_one("CN=Staff,OU=Service Accounts,DC=corp,DC=local", 0);
     CHECK(!u.perms.hasServiceAcct && u.risk == 0, "OU=Service Accounts must not set service flag");
@@ -73,6 +135,14 @@ int main(void) {
 
     u = analyze_one("CN=Admins\\, Domain,OU=Groups,DC=corp,DC=local", 0);
     CHECK(!u.perms.isAdmin && u.risk == 0, "escaped comma in CN stays one name");
+    ADUser_free(&u);
+
+    u = analyze_one("CN=DnsAdmins,broken", 0);
+    CHECK(!u.perms.isAdmin && u.risk == 0, "missing '=' in a later RDN must reject the membership");
+    ADUser_free(&u);
+
+    u = analyze_one("CN=DnsAdmins,", 0);
+    CHECK(!u.perms.isAdmin && u.risk == 0, "trailing comma must reject the membership");
     ADUser_free(&u);
 
     const char *missing[] = {"DnsAdmins", "Key Admins", "Enterprise Key Admins"};

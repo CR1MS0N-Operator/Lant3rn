@@ -179,6 +179,62 @@ void ADUser_apply_ldap_attribute(ADUser *user, const char *attr, struct berval *
     }
 }
 
+static int simple_dn_value_char(unsigned char c) {
+    if (c < 0x20 || c >= 0x7f) return 0;
+    return c != '\\' && c != '+' && c != '"' && c != '<' &&
+           c != '>' && c != ';' && c != '=' && c != ',';
+}
+
+// Returns the first character after a simple attribute value, or NULL when
+// the value needs libldap's parser. Hex, escaped, empty, edge-whitespace,
+// non-ASCII, and control-character values are all left to the full parser.
+static const char *scan_simple_dn_value(const char *value) {
+    const char *end = value;
+
+    if (*value == '\0' || *value == ' ' || *value == '#') return NULL;
+    while (simple_dn_value_char((unsigned char)*end)) end++;
+    if (end == value || end[-1] == ' ') return NULL;
+    return end;
+}
+
+static int simple_dn_attr_start(unsigned char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+static int simple_dn_attr_char(unsigned char c) {
+    return simple_dn_attr_start(c) || (c >= '0' && c <= '9') || c == '-';
+}
+
+// Validates the RDNs after the first comma using a strict ASCII subset of
+// the RFC 4514 grammar: alphabetic attribute descriptions and unescaped,
+// non-empty values without edge whitespace. Anything outside that subset is
+// valid input for the slow path, but is never fast-pathed here.
+static int simple_dn_suffix_valid(const char *suffix) {
+    const char *p = suffix;
+
+    if (*p == '\0') return 1;
+    if (*p != ',') return 0;
+
+    while (*p == ',') {
+        const char *value_end;
+
+        p++;
+        if (!simple_dn_attr_start((unsigned char)*p)) return 0;
+        do {
+            p++;
+        } while (simple_dn_attr_char((unsigned char)*p));
+        if (*p != '=') return 0;
+
+        value_end = scan_simple_dn_value(p + 1);
+        if (!value_end) return 0;
+        p = value_end;
+        if (*p == '\0') return 1;
+        if (*p != ',') return 0;
+    }
+
+    return 0;
+}
+
 // Returns the unescaped value of the first RDN's CN, or NULL if the DN does
 // not parse or does not start with CN=.
 static char *group_cn_from_dn(const char *dn) {
@@ -188,24 +244,15 @@ static char *group_cn_from_dn(const char *dn) {
     if (!dn) return NULL;
 
     // Most memberOf values are simple CN-first DNs with no escaping or
-    // multi-valued RDN syntax. Copy those directly and leave every input
-    // using DN escaping or unusual syntax to libldap's full parser below.
+    // multi-valued RDN syntax. Copy those directly only when the whole DN
+    // matches the conservative grammar; otherwise preserve libldap's exact
+    // acceptance and rejection behavior below.
     if ((dn[0] == 'C' || dn[0] == 'c') &&
         (dn[1] == 'N' || dn[1] == 'n') && dn[2] == '=') {
         const char *value = dn + 3;
-        const char *end = value;
-        int simple = *value != '\0' && *value != ' ' && *value != '#';
+        const char *end = scan_simple_dn_value(value);
 
-        while (simple && *end && *end != ',') {
-            unsigned char c = (unsigned char)*end;
-            if (c < 0x20 || c == 0x7f || c == '\\' || c == '+' || c == '"' ||
-                c == '<' || c == '>' || c == ';' || c == '=') {
-                simple = 0;
-            } else {
-                end++;
-            }
-        }
-        if (simple && end > value && end[-1] != ' ') {
+        if (end && simple_dn_suffix_valid(end)) {
             return strndup(value, (size_t)(end - value));
         }
     }
