@@ -7,15 +7,17 @@
 - [Lab Setup Guide](Lab-Setup-Guide.md)
 
 ## Technical Documentation
-- [Architecture Overview](ARCHITECTURE.md) (C baseline — see [root ARCHITECTURE.md](../ARCHITECTURE.md) for the Lantern Go target)
+- [Legacy Architecture Overview](ARCHITECTURE.md) (C v1.0 history — see [root ARCHITECTURE.md](../ARCHITECTURE.md) for the current baseline and Lantern target)
 - [ACL Concepts Explained](ACL-Concepts-Explained.md)
-- [Development Log](Development-Log.md)
+- [Development Log](Development-Log.md) (historical)
 
 ## Advanced Topics
-- [White Paper](WHITE_PAPER.md)
+- [White Paper](WHITE_PAPER.md) (placeholder)
 
-## Quick Links
+## Current Documentation
 - [Main README](../README.md)
+- [Usage Guide](../docs/USAGE.md)
+- [GOAD Lab Runbook](../docs/GOAD_LAB.md)
 - [Contributing](../CONTRIBUTING.md)
 - [Security Policy](../SECURITY.md)
 - [Changelog](../CHANGELOG.md)
@@ -24,4 +26,4 @@
 
 ---
 
-**Lantern** — minimal AD permission graph and audit tool (formerly ACLGuard).
+**Lantern** is the planned Go evolution of the current ACLGuard C baseline.

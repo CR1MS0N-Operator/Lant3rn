@@ -1,4 +1,4 @@
-# ACLGuard Architecture (Legacy — C v1.0/v2.0)
+# ACLGuard Architecture (Legacy — C v1.0)
 
 > **Status: legacy documentation.** This page describes the original C implementation. The current architecture, including the Lantern Go rewrite target, graph model, and integration contracts, lives in the [root ARCHITECTURE.md](../ARCHITECTURE.md). This page is preserved for historical reference.
 

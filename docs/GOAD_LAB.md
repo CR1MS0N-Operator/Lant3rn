@@ -33,7 +33,7 @@ cd GOAD
 
 Provisioning takes a long time and occasionally fails part way; GOAD's interactive mode (`./goad.sh`, then `?`) can resume provisioning on an existing instance. Take a VM snapshot once provisioning completes so the lab can be reset after destructive tests.
 
-With `-ip 198.51.100`, GOAD-Light's inventory assigns these addresses (RFC 5737 documentation subnet shown; substitute your isolated lab subnet). They are inventory defaults, not live facts: confirm each DC's address on the VM (`ipconfig`) and its base DN (`(Get-ADDomain).DistinguishedName`) before using them.
+The install example uses `192.168.56`, a common VirtualBox host-only prefix. In the inventory examples below, `198.51.100` is an RFC 5737 documentation placeholder for the isolated prefix you actually chose; do not expect guests at those exact addresses unless you configured that prefix. Confirm each DC's address on the VM (`ipconfig`) and its base DN (`(Get-ADDomain).DistinguishedName`) before using them.
 
 | VM | IP | Role | Domain | ACLGuard base DN |
 | --- | --- | --- | --- | --- |
@@ -74,11 +74,12 @@ export ACLGUARD_BIND_PW
 # Private directory for exports; one file per domain
 umask 077
 export_dir="$(mktemp -d)"
-./aclguard --export-json "$export_dir/north.json"   # deprecated legacy export of per-user records
+./aclguard --export-json   # deprecated legacy export; writes ./aclguard_users.json
+mv aclguard_users.json "$export_dir/north.json"
 unset ACLGUARD_BIND_PW
 ```
 
-Repeat with the root-domain DC and DNs for `sevenkingdoms.local`, exporting to `"$export_dir/sevenkingdoms.json"`. The C baseline uses plain `ldap://` simple binds; if a DC enforces LDAP signing, the bind fails with a strong-authentication error. Treat exports as sensitive even in a lab, and remove them when done with `rm -r "$export_dir"`.
+The current C CLI rejects a filename after `--export-json` as an unknown command, so move the default output after each run. Repeat with the root-domain DC and DNs for `sevenkingdoms.local`, moving that default output to `"$export_dir/sevenkingdoms.json"`. The C baseline uses plain `ldap://` simple binds; if a DC enforces LDAP signing, the bind fails with a strong-authentication error. Treat exports as sensitive even in a lab, and remove them when done with `rm -r "$export_dir"`.
 
 ## Checks worth running
 
@@ -89,7 +90,7 @@ The look-alike, renamed-group and OU checks exercise per-DN CN and well-known SI
 | Built-in admin by SID | In `north`, rename Domain Admins: `Get-ADGroup "Domain Admins" \| Rename-ADObject -NewName "Lab Tier Zero"`, re-run, find `eddard.stark` (a Domain Admin in GOAD-Light) | `isAdmin` is 1 and `mitre_attack_id` is `T1078.002` although no group name matches |
 | Same-named look-alike | In `north`, create `OU=Lab Tests`, then `New-ADGroup -Name "Domain Admins" -SamAccountName "da-lookalike" -GroupScope Global -Path "OU=Lab Tests,DC=north,DC=sevenkingdoms,DC=local"`, add a test user, re-run | Test user's `isAdmin` is 0; the group lacks the domain's RID 512 SID |
 | OU names do not score | Create `OU=Service Accounts`, a group `Staff` inside it, add a test user | `hasServiceAcct` stays 0 for that user |
-| Paged search | With the `north` variables set and the password read again (the run above unsets it), rebuild with `make clean && make CFLAGS="-Wall -Wextra -pedantic -O2 -Isrc -Iinclude -I/usr/include -DACLGUARD_LDAP_PAGE_SIZE=5"`, then run only `./aclguard --export-json "$export_dir/north-page5.json"` (the smoke test would rebuild with defaults) | Same user count and flags as `north.json` |
-| Ranged `memberOf` | Add one test user to more than 1,500 groups (AD's default `MaxValRange`) with a PowerShell loop | All memberships collected; no incomplete-retrieval error |
+| Paged search | With the `north` variables set and the password read again (the run above unsets it), rebuild with `make clean && make CFLAGS="-Wall -Wextra -pedantic -O2 -Isrc -Iinclude -I/usr/include -DACLGUARD_LDAP_PAGE_SIZE=5"`, then run `./aclguard --export-json` and move `aclguard_users.json` to `"$export_dir/north-page5.json"` (the smoke test would rebuild with defaults) | Same user count and flags as `north.json` |
+| Ranged `memberOf` | Add one test user to more than 1,500 groups (AD's default `MaxValRange`) with a PowerShell loop | Export completes with every membership collected; a range gap or retrieval failure is a hard error, not partial output |
 
 Revert to the post-provisioning snapshot after the rename, look-alike, OU and ranged tests so later runs start from GOAD's baseline.

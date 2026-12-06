@@ -1,176 +1,146 @@
 # Getting Started with ACLGuard
 
-This guide will help you get ACLGuard up and running quickly on your system.
+This page is the wiki quick-start for the current **C v2.0.0 "Purple"** baseline. The fuller reference is the [usage guide](../docs/USAGE.md); use that when instructions differ.
 
-## 📋 Prerequisites
+## Prerequisites
 
-### System Requirements
-- **Operating System**: Linux (Arch, Ubuntu, Debian) or Windows with WSL
-- **Compiler**: GCC with C99 support
-- **Libraries**: OpenLDAP development libraries, JSON-C library
+- Linux, or Windows through WSL
+- GCC and Make
+- OpenLDAP and JSON-C development headers
+- Python 3 for the test suite
 
-### Required Packages
+### Arch Linux
 
-#### Arch Linux
 ```bash
-sudo pacman -S base-devel openldap openldap-devel gcc make json-c
+sudo pacman -S base-devel libldap json-c python
 ```
 
-#### Ubuntu/Debian
+### Ubuntu/Debian
+
 ```bash
 sudo apt update
-sudo apt install build-essential libldap2-dev libldap-2.4-2 liblber-dev libjson-c-dev
+sudo apt install build-essential libldap2-dev libjson-c-dev python3
 ```
 
-#### CentOS/RHEL
+### CentOS/RHEL
+
 ```bash
 sudo yum groupinstall "Development Tools"
-sudo yum install openldap-devel json-c-devel
+sudo yum install openldap-devel json-c-devel python3
 ```
 
-## 🔨 Building ACLGuard
-
-1. **Clone the repository**:
-   ```bash
-   git clone git@github.com:CR1MS0N-Operator/ACLGuard-Active-Directory-Permission-Auditor.git
-   cd ACLGuard-Active-Directory-Permission-Auditor
-   ```
-
-2. **Build the project**:
-   ```bash
-   make clean && make
-   ```
-
-3. **Verify the build**:
-   ```bash
-   ./aclguard --help
-   ```
-
-## ⚙️ Configuration
-
-### Step 1: Create Configuration File
-
-Create a configuration file (e.g., `config_ad.env`):
+## Build
 
 ```bash
-# ACLGuard AD Server Configuration
-export ACLGUARD_LDAP_URI="ldap://192.0.2.100:389"
-export ACLGUARD_BIND_DN="Administrator@yourdomain.local"
-export ACLGUARD_BIND_PW="your_password_here"
-export ACLGUARD_BASE_DN="dc=yourdomain,dc=local"
+git clone git@github.com:CR1MS0N-Operator/Lant3rn.git
+cd Lant3rn
+make clean && make
+./aclguard --version
+./aclguard --help
 ```
 
-### Step 2: Test Connection
+The binary is `./aclguard`. It links system OpenLDAP and JSON-C libraries; it is not the planned static Go binary.
+
+## Try it offline first
+
+Mock mode uses synthetic fixtures in `data/mock/` and requires no directory, credentials, or network connection:
 
 ```bash
-# Load configuration and test
-source config_ad.env
-./aclguard
-```
-
-## 🚀 First Run
-
-### Basic Usage
-```bash
-# Simple scan (deprecated legacy flags; use subcommands)
-source config_ad.env && ./aclguard status
-
-# Subcommands (v2.0 CLI)
-./aclguard status
-./aclguard alerts --recent
-./aclguard correlate --attack kerberoasting
-./aclguard analyze --incident latest
-./aclguard metrics --throughput
-```
-
-### Try It Offline (Mock Mode)
-```bash
-# No AD server required — uses bundled synthetic fixtures
 ./aclguard --mock status
 ./aclguard --mock alerts --recent
 ./aclguard --mock correlate --attack kerberoasting
 ./aclguard --mock analyze --incident latest
 ./aclguard --mock metrics --throughput
+./aclguard --mock alerts --recent --json
 ```
 
-### Export Results (legacy, deprecated)
+The scripted demo is `./scripts/demo_mock.sh`. The offline smoke test runs `scripts/simulate_kerberoasting.py`, which can update the mock fixtures; inspect fixture changes before committing them.
+
+## Configure a live lab connection
+
+Use only a directory you own or are authorized to assess. Create a dedicated read-only bind account; do not use a Domain Admin account. The C baseline uses plain LDAP simple bind, so the password is exposed on the network unless the whole path is inside a trusted isolated lab or protected tunnel.
+
+Configuration comes from environment variables. Do not write real passwords into a config file or shell history; prompt for the password instead:
+
 ```bash
-# Export to CSV
-./aclguard --export-csv results.csv
+export ACLGUARD_LDAP_URI="ldap://ad.lab.example:389"
+export ACLGUARD_BIND_DN="CN=AuditReader,CN=Users,DC=lab,DC=example"
+export ACLGUARD_BASE_DN="DC=lab,DC=example"
+read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
+echo
+export ACLGUARD_BIND_PW
 
-# Export to JSON
-./aclguard --export-json results.json
+./aclguard status --json
+unset ACLGUARD_BIND_PW
 ```
 
-Legacy export flags still work but print a deprecation warning and will be removed in a future release. For automation, prefer `--json` on the subcommands.
+[.env.example](../.env.example) shows variable names only; it is not a place for real credentials. For a disposable Active Directory target, use the current [GOAD lab runbook](../docs/GOAD_LAB.md).
 
-## 📊 Understanding the Output
+## CLI commands
 
-### User Information
-- **Username**: sAMAccountName from AD
-- **Common Name**: Display name
-- **Email**: Email address (if available)
-- **Groups**: Group memberships
+```text
+aclguard status [--json]
+aclguard alerts --recent [--json]
+aclguard correlate --attack <name> [--json]
+aclguard analyze --incident <latest|id> [--json]
+aclguard metrics --throughput|--accuracy|--scale [--json]
+aclguard --mock <subcommand> ...
+```
 
-### Permission Analysis
-- **Admin**: Domain/Enterprise admin privileges
-- **ResetPass**: Password reset capabilities
-- **ModifyACL**: ACL modification rights
-- **Delegate**: Authentication delegation
-- **ServiceAcct**: Service account privileges
-- **ReadSecrets**: Read sensitive attributes
-- **WriteSecrets**: Write sensitive attributes
+What live collection means:
 
-### Risk Scoring
-- **🔴 CRITICAL (80-100)**: Multiple high-risk permissions
-- **🟠 HIGH (60-79)**: Significant administrative privileges
-- **🟡 MEDIUM (40-59)**: Moderate risk permissions
-- **🔵 LOW (20-39)**: Limited privileged access
-- **🟢 MINIMAL (0-19)**: Standard user permissions
+- User search is an LDAPv3 paged subtree search for `(objectClass=person)` under the base DN.
+- Large Active Directory `memberOf` attributes are retrieved through their continuation ranges.
+- Incomplete paged results or incomplete `memberOf` retrieval fail closed with a non-zero exit instead of producing a partial audit.
+- Referrals to other naming contexts are not followed; audit each domain against its own domain controller.
 
-## 🔧 Troubleshooting
+## Legacy exports
 
-### Common Issues
+`--export-json` and `--export-csv` are deprecated, but still query live LDAP and write per-user records. In the current C CLI they only work without filename arguments; a filename is parsed as an unknown command. Use the bare flags and move the default outputs afterward:
 
-#### Build Errors
 ```bash
-# Missing libraries
-sudo apt install libldap2-dev libjson-c-dev
-
-# Permission issues
-chmod +x aclguard
+./aclguard --export-json --export-csv
+mv aclguard_users.json users.json
+mv aclguard_users.csv users.csv
 ```
 
-#### Connection Errors
+For automation, prefer subcommand JSON such as `./aclguard alerts --recent --json`.
+
+## Understand the output
+
+ACLGuard infers permission signals from direct `memberOf` group DNs, well-known privileged group SIDs when available, privileged primary-group RIDs, and whole-word group-name heuristics. It does not read effective ACLs or resolve nested group paths. The flags are review leads, not proof of exploitability.
+
+Risk levels printed by the legacy report:
+
+| Score | Level |
+| --- | --- |
+| 80-100 | CRITICAL |
+| 60-79 | HIGH |
+| 40-59 | MEDIUM |
+| 20-39 | LOW |
+| 0-19 | MINIMAL |
+
+Live Kerberoasting alerts require directory evidence: a non-computer account with `servicePrincipalName`. The enumeration alert counts `memberOf` values rather than commas inside group DNs.
+
+## Verify the build
+
 ```bash
-# Test network connectivity
-ping your-ad-server
-
-# Test LDAP port
-telnet your-ad-server 389
-
-# Verify credentials
-ldapsearch -x -H ldap://your-ad-server:389 -D "Administrator@domain.local" -w "password" -b "dc=domain,dc=local" -s base "(objectClass=*)" dn
+make test
 ```
 
-#### Permission Errors
-- Ensure the bind user has read access to the directory
-- Check that the base DN is correct
-- Verify group memberships are accessible
+`make test` runs the CSV export, terminal-escape, `memberOf`, group-match, and LDAP-insights regression tests, then the offline and live smoke scripts. The live LDAP smoke test skips unless all four connection variables are set.
 
-## 📚 Next Steps
+## Troubleshooting
 
-1. **Read the Architecture Guide**: Understand how ACLGuard works
-2. **Explore ACL Concepts**: Learn about Active Directory permissions
-3. **Set up Test Environment**: Create a lab for safe testing
-4. **Customize Analysis**: Modify permission detection rules
+- Build failures usually mean the OpenLDAP or JSON-C development package is missing.
+- Bind failures mean the URI, bind DN, password, or LDAP signing policy is wrong for the target.
+- No users usually means the base DN is wrong or the bind account cannot read the subtree.
+- A warning about skipped search references means the search reached another naming context; run against that domain's own DC and base DN.
+- Do not use `telnet` or a command-line password to test LDAP credentials; both expose the password. Use the ACLGuard password prompt pattern above or `ldapsearch` with `-W` in an authorized lab.
 
-## 🆘 Getting Help
+## Next steps
 
-- **Documentation**: Check other wiki pages
-- **GitHub Issues**: Report bugs or ask questions
-- **Community**: Join cybersecurity forums for discussions
-
----
-
-**Ready to dive deeper?** Check out the [Architecture Overview]( ARCHITECTURE.md) to understand how ACLGuard works under the hood!
+1. Read the [usage guide](../docs/USAGE.md) for the complete interface.
+2. Use the [GOAD lab runbook](../docs/GOAD_LAB.md) for a disposable AD target.
+3. Read the [root architecture](../ARCHITECTURE.md) for the current data flow and the planned Lantern rewrite.
+4. Review [ACL Concepts Explained](ACL-Concepts-Explained.md) for the permission model behind the heuristics.

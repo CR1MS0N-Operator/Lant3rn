@@ -50,11 +50,11 @@ go test ./...
 ```
 src/            C sources (main, ldap, ldap_insights, config, export, error_handler, mock)
 include/        C headers (types, config, ldap, export, insights, mock)
-tests/          shell smoke tests + C test runner
+tests/          C regression tests, shell smoke tests, test runner
 scripts/        demo_mock.sh, simulate_kerberoasting.py
 data/mock/      synthetic LDAP fixtures for --mock
 wiki/           GitHub-wiki-style docs (legacy v1.0-era, partially stale)
-docs/           current documentation (integrations)
+docs/           current documentation (usage, GOAD lab, integrations)
 README_v1.0.md  archived v1.0 snapshot — historical, do not treat as current
 ```
 
@@ -77,8 +77,9 @@ README_v1.0.md  archived v1.0 snapshot — historical, do not treat as current
 
 - Version/codename truth: `include/config.h` (`ACLGUARD_VERSION "2.0.0"`, `ACLGUARD_CODENAME "Purple"`).
 - CLI truth: `print_usage()` in `src/main.c`.
+- Legacy export flags currently work only without filename arguments; a filename is parsed as an unknown subcommand.
 - MITRE mapping: [usage guide table](docs/USAGE.md#interpret-the-risk-score) (T1078.002, T1098, T1484, T1484.001, T1552, T1558.003).
-- Integration targets (NightForge harness, C4, Veil, security-research): [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+- Integration targets (NightForge harness, C4, V3IL, security-research): [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 ## Live state outranks the record (fleet rule, 2026-10-26)
 

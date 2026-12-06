@@ -18,12 +18,12 @@ Everything under the "Lantern" heading is the target design; nothing in this sec
 ```
 src/
 ├── main.c              # Entry point, CLI parsing, legacy export flags
-├── ldap.c              # LDAP connectivity, user enumeration, permission analysis
-├── ldap_insights.c     # Subcommand output: status, alerts, correlate, analyze, metrics
+├── ldap.c              # LDAP connectivity, paged user enumeration, ranged memberOf retrieval, permission analysis
+├── ldap_insights.c     # Live subcommand output: status, alerts, correlate, analyze, metrics
 ├── config.c            # Environment-variable configuration
 ├── export.c            # JSON export and CSV with RFC 4180 quoting
 ├── error_handler.c     # Centralized error handling
-├── mock.c              # Offline mock data for --mock mode
+├── mock.c              # Offline fixture-backed output for --mock mode
 └── term_escape.c       # Terminal output escaping
 
 include/
@@ -36,7 +36,7 @@ include/
 ├── mock.h              # Mock data declarations
 └── term_escape.h       # Terminal escaping declarations
 
-tests/                  # csv_export_test, term_escape_test, test_memberof, ldap_insights_regression, smoke tests, test_runner
+tests/                  # csv_export_test, term_escape_test, test_memberof, group_match_test, ldap_insights_regression, smoke tests, test_runner
 scripts/                # demo_mock.sh, simulate_kerberoasting.py
 data/mock/              # Mock fixtures
 ```
@@ -45,21 +45,32 @@ data/mock/              # Mock fixtures
 
 ```mermaid
 flowchart LR
-    Env[Environment config\nACLGUARD_*] --> Main[main.c]
-    Main --> LDAP[ldap.c\nfetch_real_users]
-    LDAP --> AD[(Active Directory\nover LDAP)]
-    LDAP --> Users[ADUser[]]
-    Users --> Insights[ldap_insights.c\nstatus / alerts / correlate / analyze / metrics]
-    Users --> Export[export.c\nCSV / JSON]
-    Insights --> Stdout[Terminal / JSON]
-    Mock[mock.c] -. --mock mode .-> Users
+    Env["Environment config<br/>ACLGUARD_*"] --> Main["main.c<br/>CLI dispatch"]
+    Main -->|live mode| LDAP["ldap.c<br/>fetch_real_users"]
+    LDAP --> Paged["LDAPv3 paged subtree search<br/>500 entries requested per page"]
+    Paged -->|bind and search requests| AD[("Active Directory<br/>over LDAP")]
+    AD -->|user entries| Entries["User entries"]
+    Paged -->|incomplete search| Fail["Fail closed:<br/>no partial audit"]
+    Entries --> Range["Complete memberOf<br/>follow ranged continuations"]
+    Range -->|range gap or retrieval failure| Fail
+    Range --> SIDs["Resolve well-known group SIDs<br/>after paging completes"]
+    SIDs --> Analyze["analyze_user_permissions"]
+    Analyze --> Users["ADUser[]"]
+    Users --> Insights["ldap_insights.c<br/>status / alerts / correlate / analyze / metrics"]
+    Users --> Export["export.c<br/>legacy CSV / JSON"]
+    Insights --> Stdout["Terminal / JSON stdout"]
+    Export --> Files["CSV / JSON files"]
+    Main -->|--mock| Mock["mock.c<br/>reads data/mock JSON fixtures"]
+    Mock --> Stdout
 ```
+
+Live collection is fail-closed. `ldap.c` binds with LDAPv3 simple bind, disables referral chasing, and pages the user search. Size/time/administrative limit errors, malformed pages, and incomplete ranged `memberOf` retrieval make `fetch_real_users` fail instead of emitting a partial user set. Referrals to other naming contexts are not followed; their count is warned about after the search. Group SID resolution is deliberately deferred until paging completes so those base-object lookups do not interleave with the paged search on the same connection. Mock mode is a separate fixture-backed path: it does not connect to LDAP and does not build `ADUser` records.
 
 ### 1.3 Core data structure (`ADUser`)
 
 ```c
 typedef struct {
-    char *username;   // sAMAccountName
+    char *username;   // sAMAccountName or uid
     char *cn;         // Common Name
     char *dn;         // Distinguished Name
     char *mail;       // Email
@@ -96,7 +107,7 @@ Live alert detectors use separate evidence rules. Kerberoasting alerts require `
 
 ### 1.5 Build
 
-`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV, terminal-escape, `memberOf`, and LDAP-insights regression tests plus both smoke scripts).
+`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV, terminal-escape, `memberOf`, group-match, and LDAP-insights regression tests plus both smoke scripts).
 
 ---
 

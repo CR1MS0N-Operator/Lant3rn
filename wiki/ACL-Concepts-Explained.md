@@ -1,250 +1,108 @@
 # ACL Concepts Explained
 
-This guide explains the Active Directory Access Control List (ACL) concepts that ACLGuard analyzes, helping you understand the security implications of different permissions.
+This guide explains the Active Directory access-control concepts behind ACLGuard's review signals. It is conceptual background, not a claim that the current C implementation reads effective ACLs.
 
-## 🔐 What are ACLs?
+The distinction matters:
 
-Access Control Lists (ACLs) in Active Directory define who can access what resources and what actions they can perform. Think of them as security rules that control:
+- **Reality in AD:** access is enforced by security descriptors, DACLs, ACEs, object ownership, delegation, group nesting, trusts, and other controls.
+- **Current ACLGuard evidence:** direct `memberOf` values, primary-group RIDs, selected well-known group SIDs, group CN keyword heuristics, `servicePrincipalName`, `objectClass`, and `userAccountControl`.
 
-- **Who** can access a resource (users, groups, computers)
-- **What** they can do with it (read, write, delete, etc.)
-- **Where** these permissions apply (specific objects, containers, or the entire domain)
+ACLGuard therefore produces **review leads**. It does not prove effective permissions, exploitability, nested inheritance, or a complete attack path. Raw DACL/ACE parsing is part of the planned Lantern target, not the C baseline.
 
-## 🏗️ AD Permission Structure
+## Core ACL terms
 
-### Security Principals
-- **Users**: Individual accounts (e.g., john.doe)
-- **Groups**: Collections of users (e.g., Domain Admins)
-- **Computers**: Machine accounts (e.g., SERVER01$)
-- **Service Accounts**: Accounts used by applications
+### Security principals
 
-### Permission Types
-- **Standard Permissions**: Basic operations (read, write, delete)
-- **Extended Permissions**: Advanced operations (reset password, modify ACLs)
-- **Special Permissions**: Granular control over specific attributes
+A security principal is an object that can be assigned access: a user, group, computer, or service account. Groups matter because permissions are commonly granted to a group once and inherited by its members.
 
-## 🎯 High-Risk Permissions Analyzed by ACLGuard
+### Security descriptors and DACLs
 
-### 1. Admin Privileges
+A securable AD object has a security descriptor. Its discretionary access control list (DACL) contains access control entries (ACEs) that allow or deny rights to principals. Rights can include reading or writing attributes, resetting passwords, changing group membership, modifying the DACL, or taking ownership.
 
-**What it means:**
-- Full administrative access to the domain or forest
-- Can create, modify, or delete any object
-- Bypasses most security restrictions
+### Effective access
 
-**Common Groups:**
-- `Domain Admins`: Full domain control
-- `Enterprise Admins`: Full forest control
-- `Schema Admins`: Can modify the AD schema
-- `Group Policy Creator Owners`: Can create/modify GPOs
-
-**Security Risk:**
-- **🔴 CRITICAL**: Complete system compromise possible
-- **Attack Vector**: Privilege escalation, lateral movement
-- **Real-world Impact**: Okta breach, SolarWinds attack
-
-### 2. Password Reset Permissions
-
-**What it means:**
-- Can reset passwords for other users
-- Often includes unlocking locked accounts
-- May include password policy modifications
-
-**Common Groups:**
-- `Account Operators`: Can manage user accounts
-- `Help Desk`: Password reset for end users
-- `Password Admins`: Dedicated password management
-
-**Security Risk:**
-- **🟠 HIGH**: Account takeover possible
-- **Attack Vector**: Social engineering, insider threats
-- **Real-world Impact**: Common in ransomware attacks
-
-### 3. ACL Modification (WriteDACL)
-
-**What it means:**
-- Can modify access control lists
-- Can grant permissions to other users
-- Can change object ownership
-
-**Common Groups:**
-- `Backup Operators`: Can modify ACLs during backup operations
-- `Server Operators`: Server management permissions
-- `Print Operators`: Print server management
-
-**Security Risk:**
-- **🟡 MEDIUM-HIGH**: Permission escalation possible
-- **Attack Vector**: ACL backdoors, privilege escalation
-- **Real-world Impact**: Common persistence mechanism
-
-### 4. Authentication Delegation
-
-**What it means:**
-- Can delegate authentication to other services
-- Can impersonate users on behalf of services
-- Can configure service principal names (SPNs)
-
-**Common Groups:**
-- `Delegation Admins`: Manage delegation settings
-- `Trust Admins`: Manage domain trusts
-- `Service Accounts`: Often have delegation rights
-
-**Security Risk:**
-- **🟠 HIGH**: Kerberos delegation attacks
-- **Attack Vector**: Constrained/unconstrained delegation abuse
-- **Real-world Impact**: Common in advanced persistent threats
-
-### 5. Service Account Privileges
-
-**What it means:**
-- Accounts used by applications and services
-- Often have elevated permissions
-- May have "Password Never Expires" set
-
-**Common Examples:**
-- `SQL Service`: Database service accounts
-- `IIS Service`: Web server accounts
-- `Exchange Service`: Email server accounts
-
-**Security Risk:**
-- **🟡 MEDIUM**: Service account compromise
-- **Attack Vector**: Service account abuse, privilege escalation
-- **Real-world Impact**: Common in supply chain attacks
-
-### 6. Secret Access Permissions
-
-**What it means:**
-- Can read sensitive attributes (passwords, certificates)
-- Can write sensitive configuration data
-- Access to encrypted data
-
-**Common Scenarios:**
-- `Read Secrets`: Can view password hashes
-- `Write Secrets`: Can modify sensitive data
-- `Certificate Access`: Can manage certificates
-
-**Security Risk:**
-- **🟠 HIGH**: Data exfiltration possible
-- **Attack Vector**: Credential theft, data breach
-- **Real-world Impact**: Common in data breaches
-
-## 🎯 Risk Scoring Methodology
-
-### Risk Calculation
-ACLGuard uses a weighted scoring system:
-
-```c
-// Base risk scores
-Admin Privileges:        +40 points
-Authentication Delegation: +30 points
-Write Secrets:           +35 points
-Password Reset:          +25 points
-Read Secrets:            +20 points
-ACL Modification:        +20 points
-Service Account:         +15 points
-
-// Risk levels
-0-19:   🟢 MINIMAL
-20-39:  🔵 LOW
-40-59:  🟡 MEDIUM
-60-79:  🟠 HIGH
-80-100: 🔴 CRITICAL
-```
-
-### Why These Scores?
-
-**Admin Privileges (40 points):**
-- Complete system control
-- Can bypass all security measures
-- Primary target for attackers
-
-**Authentication Delegation (30 points):**
-- Enables sophisticated attacks
-- Difficult to detect
-- Common in advanced threats
-
-**Write Secrets (35 points):**
-- Can modify critical data
-- Enables persistence
-- High impact on security
-
-## 🚨 Real-World Attack Scenarios
-
-### Scenario 1: Okta-Style Breach
-1. **Initial Access**: Compromise service account
-2. **Privilege Escalation**: Use service account to reset admin passwords
-3. **Lateral Movement**: Use admin privileges to access other systems
-4. **Data Exfiltration**: Access sensitive data with elevated permissions
-
-### Scenario 2: SolarWinds-Style Attack
-1. **Supply Chain**: Compromise software update mechanism
-2. **Service Account Abuse**: Use service account with high privileges
-3. **ACL Modification**: Create backdoors in access control lists
-4. **Persistence**: Maintain access through modified permissions
-
-### Scenario 3: Ransomware Attack
-1. **Phishing**: Compromise user account
-2. **Password Reset Abuse**: Use help desk privileges to reset admin passwords
-3. **Domain Admin Access**: Gain full domain control
-4. **Encryption**: Encrypt all accessible systems
-
-## 🛡️ Mitigation Strategies
-
-### For Admin Privileges
-- **Principle of Least Privilege**: Only grant admin rights when necessary
-- **Just-in-Time Access**: Temporary admin privileges
-- **Multi-Factor Authentication**: Require MFA for admin accounts
-- **Regular Auditing**: Monitor admin account usage
-
-### For Password Reset Permissions
-- **Approval Workflows**: Require approval for password resets
-- **Audit Logging**: Log all password reset activities
-- **Time Restrictions**: Limit password reset hours
-- **Notification Systems**: Alert users of password resets
-
-### For ACL Modification
-- **Change Management**: Require approval for ACL changes
-- **Baseline Monitoring**: Detect unexpected ACL modifications
-- **Regular Reviews**: Periodic ACL audits
-- **Automated Alerts**: Notify on suspicious changes
-
-## 📊 Best Practices
-
-### Regular Monitoring
-- **Daily**: Check for new high-risk permissions
-- **Weekly**: Review permission changes
-- **Monthly**: Comprehensive permission audit
-- **Quarterly**: Risk assessment review
-
-### Documentation
-- **Permission Justification**: Document why permissions are needed
-- **Business Owner**: Identify who requested permissions
-- **Review Date**: Set expiration dates for permissions
-- **Risk Assessment**: Document security implications
-
-### Automation
-- **Automated Scanning**: Regular ACLGuard runs
-- **SIEM Integration**: Feed results into security monitoring
-- **Alert Systems**: Notify on high-risk changes
-- **Reporting**: Generate management reports
-
-## 🔍 Advanced Concepts
-
-### Inheritance
-- Permissions can be inherited from parent containers
-- Understanding inheritance is crucial for effective analysis
-- Blocking inheritance can create security gaps
+Effective access is what a principal can actually do after group nesting, ACE types, inheritance, object type, ownership, and denial rules are evaluated. The current C baseline does not compute effective access.
 
 ### Delegation
-- Granular permission delegation
-- Can be more secure than group membership
-- Requires careful management
 
-### Trust Relationships
-- Cross-domain permission implications
-- Forest trust security considerations
-- External trust risks
+Kerberos delegation lets a service act for a user elsewhere. Misconfigured constrained or unconstrained delegation can become a powerful attack primitive. ACLGuard's `canDelegateAuth` flag is only a group-name heuristic associated with this concept.
 
----
+### Service principal names
 
-Understanding these ACL concepts is essential for effective Active Directory security. ACLGuard helps identify these risks, but proper security requires ongoing monitoring, regular audits, and a comprehensive security strategy.
+A service principal name (SPN) associates a service instance with an account. User accounts with SPNs may be Kerberoastable because a service ticket can be requested and attacked offline. The live alert requires stronger evidence than a username guess: `servicePrincipalName` must be present and the account must not have computer evidence.
+
+## Permission concepts behind the risk signals
+
+### Administrative control
+
+Examples include Domain Admins, Enterprise Admins, Schema Admins, Administrators, Key Admins, and domain-controller groups. These can represent broad control over the domain or forest.
+
+ACLGuard treats these as high-weight evidence. On Active Directory it can use well-known SIDs for selected built-in or privileged groups, so renamed groups still match and same-named look-alikes are not enough by themselves when the real SID-bearing group is known.
+
+### Password reset and account management
+
+Password-reset or account-management rights can enable account takeover. Account Operators and help-desk-style groups are common examples. ACLGuard's `canResetPasswords` flag means the collected group evidence resembles this capability; it does not prove the group holds `Reset Password` on any object.
+
+### ACL modification
+
+WriteDACL, WriteOwner, GenericAll, and related rights can let a principal change who has access or take control of objects. Operator groups sometimes justify review because they hold powerful operational rights. ACLGuard's `canModifyACLs` flag is a heuristic signal, not parsed WriteDACL evidence.
+
+### Secret access
+
+Some groups or operational roles are named for reading or writing sensitive values such as secrets, credentials, certificates, or configuration. ACLGuard maps these names to `canReadSecrets` or `canWriteSecrets`. Real exposure depends on the actual ACEs and protected attributes.
+
+### Service accounts
+
+Service accounts often have SPNs, long-lived passwords, and broad application access. ACLGuard uses group-name evidence for `hasServiceAcct` and separate SPN/computer evidence for live Kerberoasting alerts. The two signals are related but not identical.
+
+## How the current implementation evaluates groups
+
+For each user, the C implementation:
+
+1. Collects every direct `memberOf` value, following Active Directory ranged continuations.
+2. Reads `primaryGroupID` and maps selected privileged RIDs.
+3. Parses each membership as a DN and classifies only the group's own CN, not parent OU or domain components.
+4. Uses well-known SID evidence when available for selected privileged groups.
+5. Applies exact-name matching for selected built-ins and whole-word, case-insensitive keyword heuristics for the remaining signals.
+6. Adds weights once per matching group and caps the score at 100.
+
+If a directory search or ranged `memberOf` retrieval is incomplete, the run fails closed rather than reporting a partial membership audit.
+
+## Risk weights
+
+| Signal | Weight per matching group | Primary ATT&CK label when it is the highest-priority signal |
+| --- | ---: | --- |
+| Admin membership | 40 | T1078.002 — Valid Accounts: Domain Accounts |
+| Write secrets | 35 | T1098 — Account Manipulation |
+| Authentication delegation | 30 | T1484.001 — Group Policy Modification |
+| Password reset | 25 | T1098 — Account Manipulation |
+| Read secrets | 20 | T1552 — Unsecured Credentials |
+| ACL modification | 20 | T1484 — Domain Policy Modification |
+| Service account | 15 | T1558.003 — Kerberoasting |
+
+These mappings are implementation labels. They do not mean the technique has been executed or is certainly available.
+
+## What is not covered
+
+The current C baseline does not resolve or score:
+
+- Nested group membership
+- Cross-domain or forest trust paths
+- Raw DACLs, ACEs, object ownership, or effective rights
+- GPO enforcement and delegation as actually applied
+- Entra ID objects
+- Automatic remediation
+
+Those are explicitly part of the planned Lantern graph design or remain outside the tool. Review high-risk findings in the directory before acting on them.
+
+## Defensive use
+
+A responsible review workflow is:
+
+1. Confirm the exact group DN and SID evidence behind each flag.
+2. Check whether the membership is direct, primary, or nested through another group.
+3. Inspect the group's real ACLs, delegation settings, and members.
+4. Remove or reduce unnecessary privilege through change control.
+5. Re-run the audit and compare normalized results over time.
+
+ACLGuard is most useful as repeatable evidence collection for that review loop, not as a one-shot verdict.

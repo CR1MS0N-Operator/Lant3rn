@@ -48,6 +48,18 @@ All connection settings come from the environment; there is no config-file loade
 | `ACLGUARD_BIND_PW` | Bind password |
 | `ACLGUARD_BASE_DN` | Base DN for directory searches |
 
+Optional live-output controls are separate from the connection settings:
+
+| Variable | Purpose |
+| --- | --- |
+| `ACLGUARD_ALERTS_FILE` | JSON file whose alerts are appended to live `alerts --recent` output. Use either a top-level array or the fixture-shaped `data.recent` array. |
+| `ACLGUARD_SCAN_TIME` | RFC 3339 timestamp override used in generated live-scan output, primarily for deterministic tests. |
+| `ACLGUARD_METRIC_ACCURACY` | Calibrated accuracy value for `metrics --accuracy`. |
+| `ACLGUARD_METRIC_PRECISION` | Calibrated precision value for `metrics --accuracy`. |
+| `ACLGUARD_METRIC_RECALL` | Calibrated recall value for `metrics --accuracy`. |
+
+When none of the metric calibration variables is set, `metrics --accuracy` reports the share of scanned users receiving any permission classification and marks the result `calibrated: false`; it is not independent detection validation.
+
 Use [.env.example](../.env.example) as a reference, never a place for real credentials. Example setup in Bash, with a password prompt instead of a literal in shell history:
 
 ```bash
@@ -97,18 +109,20 @@ Subcommand JSON is an object with `summary` and `data` fields; the fields inside
 ./aclguard --mock alerts --recent --json > alerts.json
 ```
 
-Legacy exports remain available but are deprecated. They query live LDAP and write per-user records, not the subcommand envelope. Keep the three non-secret connection variables from the directory setup above, then prompt for the password again (the earlier example unsets it):
+Legacy exports remain available but are deprecated. They query live LDAP and write per-user records, not the subcommand envelope. Keep the three non-secret connection variables from the directory setup above, then prompt for the password again (the earlier example unsets it). In the current C CLI, the legacy flags work only without filename arguments: a filename is incorrectly parsed as a subcommand and rejected as an unknown command. Run the bare flags, let the CLI write its default filenames, then move those files if names or locations matter:
 
 ```bash
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
 echo
 export ACLGUARD_BIND_PW
-./aclguard --export-json aclguard_users.json
-./aclguard --export-csv aclguard_users.csv
+export_dir="$(mktemp -d)"
+./aclguard --export-json --export-csv
+mv aclguard_users.json "$export_dir/users.json"
+mv aclguard_users.csv "$export_dir/users.csv"
 unset ACLGUARD_BIND_PW
 ```
 
-The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups` as an array of DNs, `primaryGroupID`), permission flags, a risk score, and ATT&CK identifiers. The CSV export has corresponding columns, joins group DNs with semicolons, and quotes text fields as RFC 4180 describes, so embedded commas, quotes, and line breaks stay inside their cells. Values that could be interpreted as spreadsheet formulas are prefixed with a single quote; plain CSV readers retain that protective apostrophe as part of the value, so prefer JSON for exact automation input. Do not assume live runs are byte-identical: scan timestamps and timings can vary.
+The JSON export is an array containing identity fields (`username`, `cn`, `email`, `groups` as an array of DNs, `primaryGroupID`), permission flags, a risk score, and ATT&CK identifiers. The CSV export joins group DNs with semicolons and has these columns: `Username`, `CN`, `Email`, `Groups`, the seven permission flags, `Risk`, `MITRE_Attack_ID`, and `MITRE_Attack_Name`; it does not include `primaryGroupID`. Text fields are quoted as RFC 4180 describes, so embedded commas, quotes, and line breaks stay inside their cells. Values that could be interpreted as spreadsheet formulas, including whitespace-prefixed formulas, are prefixed with a single quote; plain CSV readers retain that protective apostrophe as part of the value, so prefer JSON for exact automation input. Do not assume live runs are byte-identical: scan timestamps and measured timings can vary. `ACLGUARD_SCAN_TIME` fixes only displayed scan timestamps for deterministic tests, not elapsed-time metrics.
 
 Text (non-`--json`) output escapes control characters in directory-derived and external-alert fields before printing: a value containing an ESC byte appears as the literal text `\x1b`. Backslashes are not escaped, so a value that literally contains `\x1b` looks the same; use `--json` (for example `alerts --recent --json`) or the legacy JSON export for user records when you need exact values; both are written unchanged.
 
@@ -136,6 +150,6 @@ These are the tool's existing mappings, not confirmation of exploitability. Dire
 make test
 ```
 
-This runs the CSV export, terminal-escape, `memberOf`, and LDAP-insights regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
+This runs the CSV export, terminal-escape, `memberOf`, group-match, and LDAP-insights regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
 
 For development conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md). For future graph and integration work, see [ARCHITECTURE.md](../ARCHITECTURE.md) and [integration targets](INTEGRATIONS.md).

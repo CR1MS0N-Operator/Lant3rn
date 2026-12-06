@@ -1,307 +1,144 @@
-# Beginners Guide to ACLGuard
+# Beginner's Guide to ACLGuard
 
-Welcome to ACLGuard! This guide is designed for newcomers to cybersecurity, Active Directory, and C programming who want to understand and use ACLGuard effectively.
+This guide introduces ACLGuard to readers who are new to Active Directory security. It describes the current **C v2.0.0 "Purple"** baseline. For exact commands and interface details, use the [usage guide](../docs/USAGE.md).
 
-## 🎯 What You'll Learn
+## What ACLGuard does
 
-By the end of this guide, you'll understand:
-- What ACLGuard does and why it's important
-- Basic Active Directory concepts
-- How to build and run ACLGuard
-- How to interpret the results
-- Basic cybersecurity concepts
+ACLGuard is a read-only Active Directory permission-auditing tool. It connects to a directory over LDAP, reads user account and group-membership attributes, and highlights accounts whose group evidence suggests elevated or sensitive access.
 
-## 🔍 What is ACLGuard?
+Think of it as a review aid, not an exploit scanner. It answers: "Which accounts should a human review first?" It does **not** prove that a permission is effective, exploitable, or part of a complete attack path.
 
-ACLGuard is a cybersecurity tool that helps identify security risks in Active Directory environments. Think of it as a "security scanner" that looks at user permissions and tells you which ones might be dangerous.
+## Why permissions matter
 
-### Why is this important?
-- **Security**: Helps prevent cyber attacks
-- **Compliance**: Meets security audit requirements
-- **Learning**: Teaches you about AD security
-- **Career**: Demonstrates cybersecurity skills
+Active Directory manages users, groups, computers, and access control. Permissions are often granted indirectly through groups. Over time, temporary or poorly understood memberships accumulate:
 
-## 🏗️ Understanding Active Directory
+- A help desk group may be able to reset passwords.
+- An operator group may have broad control over servers.
+- A service account may have a service principal name and become Kerberoastable.
+- A user may belong to a privileged group through a primary group or a renamed built-in group.
 
-### What is Active Directory?
-Active Directory (AD) is Microsoft's directory service that manages:
-- **Users**: People who log into computers
-- **Groups**: Collections of users with similar permissions
-- **Computers**: Machines on the network
-- **Permissions**: What each user/group can do
+ACLGuard collects some of this evidence and assigns a weighted risk score so review can start with the highest-signal accounts.
 
-### Key Concepts
+## What ACLGuard reads
 
-#### Users
-- **Regular Users**: Normal employees (e.g., john.doe)
-- **Administrators**: People with special privileges
-- **Service Accounts**: Accounts used by software
+The current C implementation reads these LDAP user attributes:
 
-#### Groups
-- **Domain Users**: All regular users
-- **Domain Admins**: People who can control everything
-- **Help Desk**: People who can reset passwords
+- `sAMAccountName` or `uid`
+- `cn`
+- `mail`
+- `memberOf`
+- `primaryGroupID`
+- `servicePrincipalName`
+- `userAccountControl`
+- `objectClass`
 
-#### Permissions
-- **Read**: Can look at information
-- **Write**: Can change information
-- **Delete**: Can remove information
-- **Admin**: Can do anything
+It pages through user search results and follows Active Directory's ranged `memberOf` continuations. If the directory search or membership retrieval is incomplete, the run fails closed instead of presenting a partial audit as complete.
 
-## 🚀 Getting Started
+## What the permission flags mean
 
-### Step 1: Install Prerequisites
+ACLGuard infers flags from group evidence. It does not parse the raw DACL/ACE entries that actually enforce access control.
 
-#### On Windows (with WSL or Git Bash)
+| Flag | Meaning as a review signal |
+| --- | --- |
+| `isAdmin` | Membership evidence for a privileged administrative group |
+| `canResetPasswords` | Group evidence associated with account-management or password-reset capability |
+| `canModifyACLs` | Group evidence associated with operator or access-control modification capability |
+| `canDelegateAuth` | Group evidence associated with authentication delegation |
+| `hasServiceAcct` | Group evidence associated with service or application accounts |
+| `canReadSecrets` | Group evidence associated with reading sensitive data |
+| `canWriteSecrets` | Group evidence associated with writing sensitive data |
+
+The matching rules use the group's own CN, not parent OU or domain components. On Active Directory, well-known privileged groups can also be matched by SID so renamed groups are still caught and same-named look-alikes are not automatically trusted. Privileged primary-group RIDs are evaluated as well.
+
+This evidence is useful, but it can produce false positives and false negatives. A group named like a powerful group does not necessarily grant the implied right; a poorly named group can hold real rights that the heuristic misses.
+
+## Risk scores
+
+The implementation adds weights once per matching group and caps the total at 100:
+
+| Signal | Weight per matching group |
+| --- | ---: |
+| Admin membership | 40 |
+| Write secrets | 35 |
+| Authentication delegation | 30 |
+| Password reset | 25 |
+| Read secrets | 20 |
+| ACL modification | 20 |
+| Service account | 15 |
+
+Printed severity bands are:
+
+| Score | Level |
+| --- | --- |
+| 80-100 | CRITICAL |
+| 60-79 | HIGH |
+| 40-59 | MEDIUM |
+| 20-39 | LOW |
+| 0-19 | MINIMAL |
+
+A score is a prioritization aid. It is not a measurement of exploit probability or business impact.
+
+## MITRE ATT&CK labels
+
+Each user receives at most one primary ATT&CK label, chosen by the implementation's permission-priority order. For example, admin membership maps to T1078.002, service-account evidence maps to T1558.003, and secret access maps to T1552 or T1098 depending on the signal. This is a labeling convenience, not a complete list of every technique the account might enable.
+
+## Try it safely with mock data
+
+You can explore the CLI without a directory or credentials:
+
 ```bash
-# Install WSL Ubuntu first, then:
-sudo apt update
-sudo apt install build-essential libldap2-dev libjson-c-dev
-```
-
-#### On Linux (Ubuntu/Debian)
-```bash
-sudo apt update
-sudo apt install build-essential libldap2-dev libldap-2.4-2 liblber-dev libjson-c-dev
-```
-
-#### On Arch Linux
-```bash
-sudo pacman -S base-devel openldap openldap-devel gcc make json-c
-```
-
-### Step 2: Build ACLGuard
-```bash
-# Download the code
-git clone git@github.com:CR1MS0N-Operator/ACLGuard-Active-Directory-Permission-Auditor.git
-cd ACLGuard-Active-Directory-Permission-Auditor
-
-# Build the program
+git clone git@github.com:CR1MS0N-Operator/Lant3rn.git
+cd Lant3rn
 make clean && make
-```
-
-### Step 3: Test the Build
-```bash
-# Check if it works
-./aclguard --help
-```
-
-You should see the CLI usage listing the subcommands (`status`, `alerts`, `correlate`, `analyze`, `metrics`) plus the deprecated legacy export flags.
-
-## 🔧 Configuration
-
-### Understanding Configuration
-ACLGuard needs to know how to connect to your Active Directory server. This information goes in a configuration file.
-
-### Create a Configuration File
-Create a file called `config.env`:
-```bash
-# ACLGuard Configuration
-export ACLGUARD_LDAP_URI="ldap://your-server:389"
-export ACLGUARD_BIND_DN="your-username@yourdomain.local"
-export ACLGUARD_BIND_PW="your-password"
-export ACLGUARD_BASE_DN="dc=yourdomain,dc=local"
-```
-
-### Configuration Explained
-- **LDAP_URI**: Where your AD server is located
-- **BIND_DN**: Your username for connecting
-- **BIND_PW**: Your password
-- **BASE_DN**: Where to start looking for users
-
-## 🏃‍♂️ Running ACLGuard
-
-### Basic Run
-```bash
-# Load configuration and run
-source config.env
-./aclguard status
-
-# Or try it offline with mock data (no AD server needed)
 ./aclguard --mock status
+./aclguard --mock alerts --recent
+./aclguard --mock correlate --attack kerberoasting
+./aclguard --mock analyze --incident latest
+./aclguard --mock metrics --throughput
 ```
 
-### Export Results
+Mock output comes from synthetic fixtures in `data/mock/`. It demonstrates the interface; it does not validate detection accuracy or performance.
+
+## Connect to a lab directory
+
+Use a dedicated read-only account in an authorized lab. Never use production credentials or a Domain Admin account for this quick start. The C baseline uses plain LDAP simple bind, so keep the network isolated or protected.
+
 ```bash
-# Save results to files (legacy flags, deprecated)
-./aclguard --export-csv results.csv --export-json results.json
-
-# Or get JSON from a subcommand (preferred for automation)
+export ACLGUARD_LDAP_URI="ldap://ad.lab.example:389"
+export ACLGUARD_BIND_DN="CN=AuditReader,CN=Users,DC=lab,DC=example"
+export ACLGUARD_BASE_DN="DC=lab,DC=example"
+read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
+echo
+export ACLGUARD_BIND_PW
 ./aclguard status --json
+unset ACLGUARD_BIND_PW
 ```
 
-## 📊 Understanding the Output
+For a disposable lab, follow the [GOAD lab runbook](../docs/GOAD_LAB.md).
 
-### User Information
-```
-👤 User: john.doe (John Doe)
-📧 Email: john.doe@company.com
-👥 Groups: CN=Domain Users,CN=Users,DC=company,DC=local
-    Permissions: None
-⚠️  Risk Score: 0/100 🟢 MINIMAL
-```
+## Reading results responsibly
 
-**What this means:**
-- **User**: The username and display name
-- **Email**: The person's email address
-- **Groups**: What groups the user belongs to
-- **Permissions**: What special permissions they have
-- **Risk Score**: How dangerous their permissions are
+Start with high scores, but inspect the underlying evidence:
 
-### Risk Levels Explained
+1. Which exact group DN caused the flag?
+2. Is it the real well-known group or a same-named look-alike?
+3. Is the membership direct or the user's primary group?
+4. Does the group actually grant the implied right in this domain?
+5. Is the account a user, service account, or computer account?
 
-#### 🟢 MINIMAL (0-19 points)
-- **What it means**: Normal user with basic permissions
-- **Risk**: Very low
-- **Example**: Regular employee who can only access their own files
+Live Kerberoasting alerts use stronger evidence than a name guess: the account must have `servicePrincipalName` and must not be computer evidence. Even then, Kerberoastability depends on additional conditions such as encryption type, password strength, and ticket behavior.
 
-#### 🔵 LOW (20-39 points)
-- **What it means**: Some special permissions
-- **Risk**: Low
-- **Example**: User who can access shared folders
+## Common misunderstandings
 
-#### 🟡 MEDIUM (40-59 points)
-- **What it means**: Significant permissions
-- **Risk**: Medium
-- **Example**: Help desk person who can reset passwords
+- **"ACLGuard reads ACLs."** It does not parse raw ACLs or effective permissions in the current C baseline.
+- **"A high score proves compromise."** It only means review-worthy group evidence exists.
+- **"A zero score means safe."** Weak permissions can be hidden by names, nesting, ACLs, trusts, or delegation outside the implemented model.
+- **"Nested groups are included."** They are not. Only direct `memberOf` values and primary-group RID evidence are evaluated.
+- **"Mock mode tests LDAP."** It does not connect to LDAP at all.
 
-#### 🟠 HIGH (60-79 points)
-- **What it means**: Dangerous permissions
-- **Risk**: High
-- **Example**: Backup administrator who can modify security settings
+## Next steps
 
-#### 🔴 CRITICAL (80-100 points)
-- **What it means**: Very dangerous permissions
-- **Risk**: Critical
-- **Example**: Domain administrator who can control everything
-
-### Permission Types
-
-#### Admin
-- **What it means**: Can control the entire system
-- **Why it's dangerous**: Can create new users, change passwords, access everything
-- **Real-world impact**: If compromised, attacker controls everything
-
-#### ResetPass
-- **What it means**: Can reset other people's passwords
-- **Why it's dangerous**: Can log in as anyone
-- **Real-world impact**: Can impersonate any user
-
-#### ModifyACL
-- **What it means**: Can change who has access to what
-- **Why it's dangerous**: Can give themselves more permissions
-- **Real-world impact**: Can escalate their own privileges
-
-## 🛡️ Security Concepts
-
-### Why Permissions Matter
-Think of permissions like keys to different rooms in a building:
-- **Regular users**: Have keys to their own office
-- **Help desk**: Have keys to reset other people's locks
-- **Administrators**: Have master keys to everything
-
-### Common Attack Scenarios
-
-#### Scenario 1: Password Reset Abuse
-1. **Attacker**: Compromises help desk account
-2. **Action**: Resets admin password
-3. **Result**: Gains full system control
-
-#### Scenario 2: Permission Escalation
-1. **Attacker**: Compromises user with ACL modification rights
-2. **Action**: Gives themselves admin permissions
-3. **Result**: Gains full system control
-
-#### Scenario 3: Service Account Abuse
-1. **Attacker**: Compromises service account
-2. **Action**: Uses service account privileges
-3. **Result**: Accesses sensitive systems
-
-## 📈 Interpreting Results
-
-### What to Look For
-
-#### High-Risk Users
-- Users with admin permissions
-- Users who can reset passwords
-- Users with service account privileges
-
-#### Unusual Patterns
-- Regular users with admin permissions
-- Too many people with password reset rights
-- Service accounts with excessive permissions
-
-#### Risk Trends
-- How many high-risk users exist
-- Whether risk is concentrated or spread out
-- If permissions match job roles
-
-### Action Items
-
-#### Immediate Actions
-- **Review admin users**: Make sure they need admin access
-- **Check password reset rights**: Limit to necessary personnel
-- **Audit service accounts**: Ensure they have minimal permissions
-
-#### Long-term Actions
-- **Regular monitoring**: Run ACLGuard regularly
-- **Permission reviews**: Periodically review user permissions
-- **Training**: Educate users about security
-
-## 🔧 Troubleshooting
-
-### Common Problems
-
-#### "Can't connect to server"
-- **Check network**: Make sure you can reach the server
-- **Check credentials**: Verify username and password
-- **Check server**: Make sure AD server is running
-
-#### "No users found"
-- **Check base DN**: Make sure it's correct
-- **Check permissions**: Make sure your account can read users
-- **Check server**: Make sure AD server has users
-
-#### "Build failed"
-- **Check libraries**: Make sure all required libraries are installed
-- **Check compiler**: Make sure GCC is installed
-- **Check permissions**: Make sure you can write to the directory
-
-### Getting Help
-- **Read documentation**: Check other wiki pages
-- **Check logs**: Look for error messages
-- **Ask questions**: Use GitHub issues or forums
-
-## 📚 Next Steps
-
-### Learning Path
-1. **Master basics**: Understand AD concepts
-2. **Practice**: Use ACLGuard regularly
-3. **Explore**: Try different configurations
-4. **Learn more**: Study cybersecurity concepts
-
-### Advanced Topics
-- **LDAP programming**: Learn to write LDAP code
-- **Security analysis**: Understand attack vectors
-- **Tool development**: Create your own security tools
-- **Career development**: Use skills in job applications
-
-### Resources
-- **Microsoft AD documentation**: Learn about Active Directory
-- **Cybersecurity courses**: Take online courses
-- **Practice labs**: Set up test environments
-- **Community**: Join cybersecurity forums
-
-## 🎯 Key Takeaways
-
-1. **ACLGuard helps identify security risks** in Active Directory
-2. **Permissions determine what users can do** and how dangerous they are
-3. **Risk scores help prioritize** which issues to fix first
-4. **Regular monitoring** is essential for security
-5. **Understanding permissions** is crucial for cybersecurity
-
----
-
-**Congratulations!** You now have a solid foundation for using ACLGuard. Remember, cybersecurity is a journey, not a destination. Keep learning, practicing, and exploring!
-
-**Ready for more?** Check out the [Architecture Guide]( ARCHITECTURE.md) to understand how ACLGuard works under the hood!
+- Read the [usage guide](../docs/USAGE.md) for exact CLI behavior.
+- Read [ACL Concepts Explained](ACL-Concepts-Explained.md) for the underlying AD concepts.
+- Read the [root architecture](../ARCHITECTURE.md) to see what is implemented now versus planned for Lantern.
+- Review [SECURITY.md](../SECURITY.md) before running or publishing live results.
