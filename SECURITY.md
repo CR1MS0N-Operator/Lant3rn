@@ -31,14 +31,14 @@ The tool surfaces misconfigurations; it does not weaponize them. Use it only on 
 
 ## Credential handling
 
-- Credentials are accepted **only via environment variables** (`ACLGUARD_LDAP_URI`, `ACLGUARD_BIND_DN`, `ACLGUARD_BIND_PW`, `ACLGUARD_BASE_DN`) or a `0600` config file (planned in the Go rewrite).
+- The C baseline accepts credentials **only via environment variables** (`ACLGUARD_LDAP_URI`, `ACLGUARD_BIND_DN`, `ACLGUARD_BIND_PW`, `ACLGUARD_BASE_DN`). A `0600` config file is planned in the Go rewrite, not implemented today.
 - Never put credentials on the command line — they are visible in process listings and shell history.
-- Never commit credentials or real configs. `.gitignore` excludes `config_*.env`, `config.cfg`, `.env`, and `*.csv`/`*.json` outputs. Use `.env.example` as the template only.
+- Never commit credentials or real configs. `.gitignore` excludes `.env`, `config.cfg`, the specific legacy files `config.env`, `config_local.env`, `config_ubuntu.env` and `config_ad.env`, and `*.csv`/`*.json` outputs; it does not exclude every `config_*.env` name. Do not rely on ignore rules as the control that keeps secrets out of git. Use `.env.example` as the template only.
 - The C baseline connects over plain `ldap://` — **cleartext credentials on the wire**. Restrict to trusted networks or use a VPN/tunnel. LDAPS/GSSAPI is a planned Lantern feature; until then, treat bind passwords as exposed on the LDAP path.
 
 ## Engagement data boundary
 
-- Scan output (JSON/CSV exports, graph exports) contains real directory data: usernames, group memberships, DNs, permission flags. Treat it as **sensitive AD intelligence**, not generic tool output.
+- Scan output (JSON/CSV exports today, plus graph exports in the planned Lantern target) contains real directory data: usernames, group memberships, DNs, permission flags. Treat it as **sensitive AD intelligence**, not generic tool output.
 - Store exports under the engagement's data boundary (encrypted at rest where the engagement requires it).
 - Do not upload findings to public services, sample repos, or issue trackers unless anonymized (replace DNs, usernames, and domain names with placeholders).
 - Delete or archive exports when the engagement ends per its retention policy.

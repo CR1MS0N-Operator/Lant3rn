@@ -12,7 +12,7 @@ There is no Go module or `cmd/lantern/` implementation in this baseline. Do not 
 
 ```bash
 # Arch
-sudo pacman -S base-devel openldap openldap-devel gcc make json-c
+sudo pacman -S base-devel libldap json-c
 
 # Ubuntu/Debian
 sudo apt install build-essential libldap2-dev libjson-c-dev python3
@@ -27,7 +27,7 @@ make clean && make
 make clean && make
 
 # Offline smoke test (mock mode, no AD required)
-make test            # runs tests/smoke_test.sh + tests/ldap_smoke_test.sh
+make test            # runs the C regression tests + tests/smoke_test.sh + tests/ldap_smoke_test.sh
 ./tests/smoke_test.sh
 
 # Live smoke test (requires ACLGUARD_* env vars; skips otherwise)
