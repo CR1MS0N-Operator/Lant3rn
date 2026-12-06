@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "aclguard_ldap.h"
 #include "error_handler.h"
 #include <stdio.h>
@@ -43,7 +44,9 @@ void analyze_user_permissions(ADUser *user) {
     if (!user->memberOf) return;
     
     char *groups = strdup(user->memberOf);
-    char *group = strtok(groups, ",");
+    if (!groups) return;
+    char *saveptr = NULL;
+    char *group = strtok_r(groups, ",", &saveptr);
     
     while (group != NULL) {
         // Remove leading/trailing whitespace
@@ -107,7 +110,7 @@ void analyze_user_permissions(ADUser *user) {
             user->risk += 35; // High risk for writing secrets
         }
         
-        group = strtok(NULL, ",");
+        group = strtok_r(NULL, ",", &saveptr);
     }
     
     free(groups);
