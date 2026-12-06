@@ -168,12 +168,21 @@ int main(void) {
 
     GroupRidCache direct_cache = {0};
     int cached_rid = 0;
-    CHECK(group_rid_cache_store(&direct_cache, "cn=enterprise admins,cn=users,dc=corp,dc=local", -1) == 0,
+    const char *east_dn = "CN=Enterprise Admins,siteCode=East,DC=corp,DC=local";
+    const char *lower_east_dn = "CN=Enterprise Admins,siteCode=east,DC=corp,DC=local";
+    CHECK(group_rid_cache_store(&direct_cache, east_dn, -1) == 0,
           "store a negative group RID lookup");
-    CHECK(group_rid_cache_find(&direct_cache, "CN=ENTERPRISE ADMINS,CN=USERS,DC=CORP,DC=LOCAL", &cached_rid) &&
-          cached_rid == -1, "group RID cache lookup is case-insensitive");
-    CHECK(group_rid_cache_store(&direct_cache, "cn=enterprise admins,cn=users,dc=corp,dc=local", 519) == 0 &&
-          direct_cache.count == 1, "duplicate cache entries are not stored");
+    CHECK(group_rid_cache_find(&direct_cache, east_dn, &cached_rid) && cached_rid == -1,
+          "exact cache key reuses its lookup result");
+    CHECK(!group_rid_cache_find(&direct_cache, lower_east_dn, &cached_rid),
+          "case-variant cache key does not share a result");
+    CHECK(group_rid_cache_store(&direct_cache, lower_east_dn, 519) == 0 && direct_cache.count == 2,
+          "case-variant cache key stores an independent result");
+    cached_rid = 0;
+    CHECK(group_rid_cache_find(&direct_cache, lower_east_dn, &cached_rid) && cached_rid == 519,
+          "independent case-variant result is returned");
+    CHECK(group_rid_cache_store(&direct_cache, east_dn, 519) == 0 && direct_cache.count == 2,
+          "duplicate exact cache entries are not stored");
     group_rid_cache_free(&direct_cache);
     CHECK(direct_cache.entries == NULL && direct_cache.count == 0, "group RID cache frees entries");
 

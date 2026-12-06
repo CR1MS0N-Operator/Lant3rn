@@ -458,7 +458,9 @@ static void group_rid_cache_free(GroupRidCache *cache) {
 static int group_rid_cache_find(const GroupRidCache *cache, const char *dn, int *rid_out) {
     if (!cache || !dn) return 0;
     for (size_t i = 0; i < cache->count; i++) {
-        if (strcasecmp(cache->entries[i].dn, dn) == 0) {
+        // DN equality depends on server schema matching rules. Without those
+        // rules, only an exact case-preserving key can safely share a result.
+        if (strcmp(cache->entries[i].dn, dn) == 0) {
             *rid_out = cache->entries[i].rid;
             return 1;
         }
