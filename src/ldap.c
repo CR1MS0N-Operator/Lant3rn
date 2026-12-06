@@ -989,6 +989,84 @@ static int append_page_entries(LDAP *ld, LDAPMessage *result,
     return 0;
 }
 
+typedef enum {
+    LDAP_TRANSPORT_INVALID = 0,
+    LDAP_TRANSPORT_STARTTLS,
+    LDAP_TRANSPORT_LDAPS,
+    LDAP_TRANSPORT_LOCAL
+} LDAPTransport;
+
+static int uri_token_has_scheme(const char *token, size_t len, const char *scheme) {
+    size_t scheme_len = strlen(scheme);
+    return len >= scheme_len && strncasecmp(token, scheme, scheme_len) == 0;
+}
+
+static LDAPTransport classify_uri_token(const char *token, size_t len) {
+    if (uri_token_has_scheme(token, len, "ldaps://")) return LDAP_TRANSPORT_LDAPS;
+    if (uri_token_has_scheme(token, len, "ldapi://")) return LDAP_TRANSPORT_LOCAL;
+    // secscan:ignore SEC-NET-CLEARTEXT-LDAP -- the plain LDAP scheme is accepted only so the connection is upgraded with mandatory StartTLS before binding
+    if (uri_token_has_scheme(token, len, "ldap://")) return LDAP_TRANSPORT_STARTTLS;
+    return LDAP_TRANSPORT_INVALID;
+}
+
+// libldap accepts a whitespace-separated failover URI list. ACLGuard accepts
+// that form only when every entry uses the same transport; mixing TLS and
+// non-TLS transports would make the security properties depend on failover.
+static LDAPTransport ldap_transport_for_uri(const char *uri) {
+    LDAPTransport selected = LDAP_TRANSPORT_INVALID;
+    size_t i = 0;
+    int token_count = 0;
+
+    if (!uri) return LDAP_TRANSPORT_INVALID;
+    while (uri[i]) {
+        while (isspace((unsigned char)uri[i])) i++;
+        if (!uri[i]) break;
+
+        const char *token = uri + i;
+        while (uri[i] && !isspace((unsigned char)uri[i])) i++;
+        size_t len = (size_t)(uri + i - token);
+        LDAPTransport transport = classify_uri_token(token, len);
+        if (transport == LDAP_TRANSPORT_INVALID) return LDAP_TRANSPORT_INVALID;
+        if (token_count > 0 && selected != transport) return LDAP_TRANSPORT_INVALID;
+
+        selected = transport;
+        token_count++;
+    }
+    return token_count > 0 ? selected : LDAP_TRANSPORT_INVALID;
+}
+
+static int configure_tls(LDAP *ld, const Config *config) {
+    int require_cert = LDAP_OPT_X_TLS_HARD;
+    int rc = ldap_set_option(ld, LDAP_OPT_X_TLS_REQUIRE_CERT, &require_cert);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP TLS certificate verification setup failed: %s", ldap_err2string(rc));
+        return -1;
+    }
+
+    int require_san = LDAP_OPT_X_TLS_TRY;
+    rc = ldap_set_option(ld, LDAP_OPT_X_TLS_REQUIRE_SAN, &require_san);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP TLS hostname verification setup failed: %s", ldap_err2string(rc));
+        return -1;
+    }
+
+    int protocol_min = LDAP_OPT_X_TLS_PROTOCOL_TLS1_2;
+    rc = ldap_set_option(ld, LDAP_OPT_X_TLS_PROTOCOL_MIN, &protocol_min);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP TLS protocol version setup failed: %s", ldap_err2string(rc));
+        return -1;
+    }
+
+    if (config->ldap_tls_ca_file && config->ldap_tls_ca_file[0] != '\0') {
+        rc = ldap_set_option(ld, LDAP_OPT_X_TLS_CACERTFILE, config->ldap_tls_ca_file);
+        if (rc != LDAP_OPT_SUCCESS) {
+            log_error("LDAP TLS CA configuration failed: %s", ldap_err2string(rc));
+            return -1;
+        }
+    }
+    return 0;
+}
+
 ADUser *fetch_real_users(const Config *config, int *count_out) {
     LDAP *ld = NULL;
     LDAPMessage *result = NULL;
@@ -997,12 +1075,10 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
 
     *count_out = 0;
 
-    // Simple bind sends credentials inside the LDAP PDU; over ldap:// that is
-    // cleartext on the wire. Warn loudly when TLS is not in play.
-    if (strncmp(config->ldap_uri, "ldap://", 7) == 0) {
-        fprintf(stderr,
-                "warning: ACLGUARD_LDAP_URI is ldap:// — the bind password travels "
-                "in cleartext. Use ldaps:// or add StartTLS.\n");
+    LDAPTransport transport = ldap_transport_for_uri(config->ldap_uri);
+    if (transport == LDAP_TRANSPORT_INVALID) {
+        log_error("Unsupported LDAP URI. Use LDAPS, plain LDAP upgraded with StartTLS, or local ldapi; do not mix transports in a failover list.");
+        return NULL;
     }
 
     // 1. Initialize connection
@@ -1028,6 +1104,22 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         log_error("LDAP referral setup failed: %s", ldap_err2string(rc));
         ldap_unbind_ext_s(ld, NULL, NULL);
         return NULL;
+    }
+
+    if (transport != LDAP_TRANSPORT_LOCAL && configure_tls(ld, config) != 0) {
+        ldap_unbind_ext_s(ld, NULL, NULL);
+        return NULL;
+    }
+
+    // Simple bind sends credentials inside the LDAP PDU. A plain LDAP
+    // connection must complete StartTLS before the bind; failure is fatal.
+    if (transport == LDAP_TRANSPORT_STARTTLS) {
+        rc = ldap_start_tls_s(ld, NULL, NULL);
+        if (rc != LDAP_SUCCESS) {
+            log_error("LDAP StartTLS failed: %s; refusing to bind without transport encryption", ldap_err2string(rc));
+            ldap_unbind_ext_s(ld, NULL, NULL);
+            return NULL;
+        }
     }
 
     // 2. Prepare credentials
