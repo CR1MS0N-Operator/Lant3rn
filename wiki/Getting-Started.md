@@ -58,7 +58,7 @@ The scripted demo is `./scripts/demo_mock.sh`. The offline smoke test runs `scri
 
 ## Configure a live lab connection
 
-Use only a directory you own or are authorized to assess. Create a dedicated read-only bind account; do not use a Domain Admin account. The C baseline uses plain LDAP simple bind, so the password is exposed on the network unless the whole path is inside a trusted isolated lab or protected tunnel.
+Use only a directory you own or are authorized to assess. Create a dedicated read-only bind account; do not use a Domain Admin account. The example requires [StartTLS and a trusted certificate](../docs/USAGE.md#connect-to-a-directory).
 
 Configuration comes from environment variables. Do not write real passwords into a config file or shell history; prompt for the password instead:
 

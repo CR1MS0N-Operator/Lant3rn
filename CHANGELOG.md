@@ -6,6 +6,7 @@ All notable changes to Lantern (ACLGuard). Format follows [Keep a Changelog](htt
 
 ### Fixed
 
+- Live simple binds now require verified LDAPS or StartTLS by default. A rejected upgrade or invalid certificate stops the run before bind. See [migration and the lab-only override](docs/USAGE.md#connect-to-a-directory).
 - LDAP user search now uses the paged results control (RFC 2696) and binds as LDAPv3; size-limit, time-limit and other incomplete searches exit non-zero instead of falling back to a base-scope search that reported an empty, clean audit
 - LDAP permission analysis now evaluates every `memberOf` value, well-known privileged `primaryGroupID` RIDs, and ranged `memberOf` retrieval; incomplete membership collection fails closed instead of reporting a partial audit
 - Legacy CSV export now quotes text fields and prefixes values that spreadsheet applications could interpret as formulas, including whitespace-prefixed values, with a protective apostrophe

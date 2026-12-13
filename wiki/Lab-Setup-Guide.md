@@ -54,7 +54,7 @@ export ACLGUARD_BIND_PW
 unset ACLGUARD_BIND_PW
 ```
 
-The C baseline uses plain LDAP simple bind. The bind password is cleartext on `ldap://`, so use this only inside the isolated lab or inside a protected tunnel. Do not test credentials with a password on the `ldapsearch` command line; use `-W` if you need `ldapsearch` for troubleshooting.
+The example requires [StartTLS and a trusted certificate](../docs/USAGE.md#connect-to-a-directory). If troubleshooting with `ldapsearch` over `ldap://`, require StartTLS with `-ZZ` and prompt for the password with `-W`.
 
 ## Behavior worth validating
 

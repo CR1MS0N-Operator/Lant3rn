@@ -64,7 +64,9 @@ flowchart LR
     Mock --> Stdout
 ```
 
-Live collection is fail-closed. `ldap.c` binds with LDAPv3 simple bind, disables referral chasing, and pages the user search. Size/time/administrative limit errors, malformed pages, and incomplete ranged `memberOf` retrieval make `fetch_real_users` fail instead of emitting a partial user set. Referrals to other naming contexts are not followed; their count is warned about after the search. Group SID resolution is deliberately deferred until paging completes so those base-object lookups do not interleave with the paged search on the same connection. Mock mode is a separate fixture-backed path: it does not connect to LDAP and does not build `ADUser` records.
+Live collection is fail-closed. `ldap.c` accepts one server URI and verifies TLS before LDAPv3 simple bind: implicit TLS for `ldaps://`, StartTLS for `ldap://`. It never retries without TLS. Only the [explicit lab override](docs/USAGE.md#connect-to-a-directory) skips StartTLS.
+
+The collector disables referral chasing and pages the user search. Size/time/administrative limit errors, malformed pages, and incomplete ranged `memberOf` retrieval make `fetch_real_users` fail instead of emitting a partial user set. Referrals to other naming contexts are not followed; their count is warned about after the search. Group SID resolution is deliberately deferred until paging completes so those base-object lookups do not interleave with the paged search on the same connection. Mock mode is a separate fixture-backed path: it does not connect to LDAP and does not build `ADUser` records.
 
 ### 1.3 Core data structure (`ADUser`)
 

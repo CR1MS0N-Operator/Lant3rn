@@ -101,7 +101,7 @@ Mock output comes from synthetic fixtures in `data/mock/`. It demonstrates the i
 
 ## Connect to a lab directory
 
-Use a dedicated read-only account in an authorized lab. Never use production credentials or a Domain Admin account for this quick start. The C baseline uses plain LDAP simple bind, so keep the network isolated or protected.
+Use a dedicated read-only account in an authorized lab. Never use production credentials or a Domain Admin account for this quick start. The example requires [StartTLS and a trusted certificate](../docs/USAGE.md#connect-to-a-directory).
 
 ```bash
 export ACLGUARD_LDAP_URI="ldap://ad.lab.example:389"

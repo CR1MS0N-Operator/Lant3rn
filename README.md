@@ -50,7 +50,7 @@ For package installation, directory configuration, output examples, and the full
 make test
 ```
 
-`make test` runs the CSV export, terminal-escape, `memberOf`, group-match, and LDAP-insights regression tests plus the offline smoke test before the live LDAP smoke test. The live test skips when directory credentials are absent. The offline test requires Python 3 and runs the bundled alert simulation, which can update mock fixtures.
+`make test` runs the CSV export, terminal-escape, `memberOf`, group-match, LDAP transport, and LDAP-insights regression tests plus the offline smoke test before the live LDAP smoke test. The live test skips when directory credentials are absent. The offline test requires Python 3 and runs the bundled alert simulation, which can update mock fixtures.
 
 ## Read the findings, know the boundary
 
@@ -59,9 +59,9 @@ ACLGuard highlights group-name signals for admin membership, password resets, AC
 - Live user and membership retrieval is fail-closed: incomplete results are errors, not partial audits.
 - Direct and primary group memberships only; no nested-group or cross-domain path resolution.
 - No raw ACE parsing, Entra ID support, or automatic remediation.
-- Plain LDAP baseline; LDAPS/GSSAPI support remains planned.
+- Simple binds require verified TLS by default: `ldaps://` or StartTLS on `ldap://`. GSSAPI remains planned.
 
-Use a least-privilege, read-only bind account only in an authorized, trusted lab or protected network. The current `ldap://` path sends credentials in cleartext; read the [security policy](SECURITY.md) before a live run. Keep real directory findings private and anonymize published evidence.
+Use a least-privilege, read-only bind account only in an authorized, trusted lab or protected network. Check [certificate setup and the lab-only exception](docs/USAGE.md#connect-to-a-directory) and the [security policy](SECURITY.md) before a live run. Keep real directory findings private and anonymize published evidence.
 
 ## Explore the project
 

@@ -38,7 +38,7 @@ Current limitations are explicit:
 
 - Direct and primary group memberships only; no nested-group or cross-domain path resolution
 - Group-name/SID evidence and keyword heuristics, not raw DACL/ACE parsing or proof of effective permissions
-- Plain LDAP simple bind in the C baseline; LDAPS/GSSAPI are planned Lantern features
+- LDAP simple bind over verified LDAPS or StartTLS by default; GSSAPI remains planned
 - Planned Go graph, TUI, deterministic output contract, and integration API are not implemented yet
 
 ## Quick start
@@ -53,7 +53,7 @@ Mock mode reads synthetic fixtures from `data/mock/` and requires neither a dire
 
 ## Security
 
-ACLGuard is read-only and only for systems you own or are authorized to assess. The current `ldap://` path exposes bind credentials on the network, so keep live runs inside a trusted lab or protected tunnel. Scan output contains sensitive directory intelligence. See [SECURITY.md](../SECURITY.md) before using or publishing it.
+ACLGuard is read-only and only for systems you own or are authorized to assess. Keep TLS enabled for live runs. Scan output contains sensitive directory intelligence. See [SECURITY.md](../SECURITY.md) before using or publishing it.
 
 ## Support
 

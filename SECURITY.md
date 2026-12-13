@@ -34,7 +34,8 @@ The tool surfaces misconfigurations; it does not weaponize them. Use it only on 
 - The C baseline accepts credentials **only via environment variables** (`ACLGUARD_LDAP_URI`, `ACLGUARD_BIND_DN`, `ACLGUARD_BIND_PW`, `ACLGUARD_BASE_DN`). A `0600` config file is planned in the Go rewrite, not implemented today.
 - Never put credentials on the command line — they are visible in process listings and shell history.
 - Never commit credentials or real configs. `.gitignore` excludes `.env`, `config.cfg`, the specific legacy files `config.env`, `config_local.env`, `config_ubuntu.env` and `config_ad.env`, and `*.csv`/`*.json` outputs; it does not exclude every `config_*.env` name. Do not rely on ignore rules as the control that keeps secrets out of git. Use `.env.example` as the template only.
-- The C baseline connects over plain `ldap://` — **cleartext credentials on the wire**. Restrict to trusted networks or use a VPN/tunnel. LDAPS/GSSAPI is a planned Lantern feature; until then, treat bind passwords as exposed on the LDAP path.
+- ACLGuard requires a trusted server certificate for LDAPS and StartTLS. TLS failure stops the run before bind; there is no fallback. See [connection settings](docs/USAGE.md#connect-to-a-directory).
+- `ACLGUARD_ALLOW_CLEARTEXT=1` on `ldap://` skips StartTLS and exposes both credentials and results. Never persist it or use it outside an isolated, disposable lab. Rotate any reusable password previously sent in cleartext.
 
 ## Engagement data boundary
 

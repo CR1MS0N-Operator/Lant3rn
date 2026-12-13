@@ -58,12 +58,12 @@ Ordinary domain users can read `memberOf`, `primaryGroupID` and group `objectSid
 
 ## Run ACLGuard against the lab
 
-From an ACLGuard checkout on the client (install the build dependencies from the [usage guide](USAGE.md#build) first), for the `north` domain:
+Install the [build dependencies](USAGE.md#build) and [configure certificate trust](USAGE.md#connect-to-a-directory) first. The `north` example requires StartTLS and a DC hostname that resolves on the client and matches the certificate. Confirm both in your lab before running it.
 
 ```bash
 cd /path/to/Lant3rn
 make clean && make
-export ACLGUARD_LDAP_URI="ldap://198.51.100.11:389"
+export ACLGUARD_LDAP_URI="ldap://winterfell.north.sevenkingdoms.local:389"
 export ACLGUARD_BIND_DN="CN=lant3rn.reader,CN=Users,DC=north,DC=sevenkingdoms,DC=local"
 export ACLGUARD_BASE_DN="DC=north,DC=sevenkingdoms,DC=local"
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW; echo
@@ -81,7 +81,7 @@ mv aclguard_users.json "$export_dir/north.json"
 unset ACLGUARD_BIND_PW
 ```
 
-The current C CLI rejects a filename after `--export-json` as an unknown command, so move the default output after each run. The subshell keeps `umask 077` local to the export command while ensuring the output is not world-readable before the move. Repeat with the root-domain DC and DNs for `sevenkingdoms.local`, moving that default output to `"$export_dir/sevenkingdoms.json"`. The C baseline uses plain `ldap://` simple binds; if a DC enforces LDAP signing, the bind fails with a strong-authentication error. Treat exports as sensitive even in a lab, and remove them when done with `rm -r "$export_dir"`.
+The current C CLI rejects a filename after `--export-json` as an unknown command, so move the default output after each run. The subshell keeps `umask 077` local to the export command while ensuring the output is not world-readable before the move. Repeat with the root-domain DC and DNs for `sevenkingdoms.local`, moving that default output to `"$export_dir/sevenkingdoms.json"`. Treat exports as sensitive even in a lab, and remove them when done with `rm -r "$export_dir"`.
 
 ## Checks worth running
 

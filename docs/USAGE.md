@@ -37,16 +37,20 @@ For the scripted demonstration, use `./scripts/demo_mock.sh`; it displays the ex
 
 ## Connect to a directory
 
-Use only systems you own or are authorized to assess, with a dedicated read-only account. The C baseline uses plain `ldap://`, exposing bind credentials on the network; keep it within a trusted lab or protected tunnel. LDAPS/GSSAPI is planned, not provided by these instructions. Read the [credential and data boundaries](../SECURITY.md) first.
+Use only systems you own or are authorized to assess, with a dedicated read-only account. Read the [credential and data boundaries](../SECURITY.md) first.
+
+**Migrating an existing connection:** `ldap://` now requires StartTLS by default. If your server does not support it, configure `ldaps://` instead. Both modes verify the server certificate before sending credentials. Use a hostname on the certificate and configure OpenLDAP to trust the issuing CA (for example, set `LDAPTLS_CACERT` to the path of a trusted PEM CA bundle). TLS setup, upgrade or verification failure exits `1` without binding or retrying in cleartext.
 
 All connection settings come from the environment; there is no config-file loader in the C baseline.
 
 | Variable | Purpose |
 | --- | --- |
-| `ACLGUARD_LDAP_URI` | LDAP URI, for example `ldap://ad.lab.example:389` |
+| `ACLGUARD_LDAP_URI` | One server URI: `ldaps://ad.lab.example:636` or `ldap://ad.lab.example:389` (StartTLS). Schemes are case-insensitive; URI lists are rejected. |
 | `ACLGUARD_BIND_DN` | Distinguished name of a read-only bind account |
 | `ACLGUARD_BIND_PW` | Bind password |
 | `ACLGUARD_BASE_DN` | Base DN for directory searches |
+
+**Isolated labs only:** `ACLGUARD_ALLOW_CLEARTEXT=1` skips StartTLS on `ldap://` and prints a warning. This exposes the password and directory data on the network. Use disposable credentials and scope the override to a single command, never a shell profile or shared configuration. No other value enables it, and it never weakens `ldaps://`.
 
 Optional live-output controls are separate from the connection settings:
 
@@ -63,7 +67,7 @@ When none of the metric calibration variables is set, `metrics --accuracy` repor
 Use [.env.example](../.env.example) as a reference, never a place for real credentials. Example setup in Bash, with a password prompt instead of a literal in shell history:
 
 ```bash
-export ACLGUARD_LDAP_URI="ldap://ad.lab.example:389"
+export ACLGUARD_LDAP_URI="ldaps://ad.lab.example:636"
 export ACLGUARD_BIND_DN="CN=AuditReader,CN=Users,DC=lab,DC=example"
 export ACLGUARD_BASE_DN="DC=lab,DC=example"
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
@@ -153,6 +157,6 @@ These are the tool's existing mappings, not confirmation of exploitability. Dire
 make test
 ```
 
-This runs the CSV export, terminal-escape, `memberOf`, group-match, and LDAP-insights regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
+This runs the CSV export, terminal-escape, `memberOf`, group-match, LDAP transport, and LDAP-insights regression tests, the offline smoke test, and the live LDAP smoke test. The transport test uses a loopback listener and synthetic credentials. The live test skips unless all four required `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
 
 For development conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md). For future graph and integration work, see [ARCHITECTURE.md](../ARCHITECTURE.md) and [integration targets](INTEGRATIONS.md).
