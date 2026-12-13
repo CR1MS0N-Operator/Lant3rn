@@ -1,4 +1,5 @@
 // src/main.c
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -217,6 +218,10 @@ static int handle_legacy(int argc, char *argv[]) {
 }
 
 int main(int argc, char *argv[]) {
+    // A directory server closing mid-write must surface as an LDAP error,
+    // not terminate the audit process with SIGPIPE.
+    signal(SIGPIPE, SIG_IGN);
+
     int mock_mode = 0;
     int json_output = 0;
     int show_help = 0;
