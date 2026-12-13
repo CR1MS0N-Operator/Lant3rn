@@ -994,7 +994,9 @@ static int configure_tls(void) {
     // context can lose OpenLDAP's configured CA file and trust directory.
     int policy = LDAP_OPT_X_TLS_DEMAND;
     int is_server = 0;
+    // OpenLDAP's default SAN policy falls back to the CN even on a mismatch.
     if (ldap_set_option(NULL, LDAP_OPT_X_TLS_REQUIRE_CERT, &policy) != LDAP_OPT_SUCCESS ||
+        ldap_set_option(NULL, LDAP_OPT_X_TLS_REQUIRE_SAN, &policy) != LDAP_OPT_SUCCESS ||
         ldap_set_option(NULL, LDAP_OPT_X_TLS_NEWCTX, &is_server) != LDAP_OPT_SUCCESS) {
         log_error("Could not require LDAP server certificate verification.");
         return -1;
