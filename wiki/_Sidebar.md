@@ -16,7 +16,13 @@
 
 ## Current Documentation
 - [Main README](../README.md)
+- [Documentation Wiki Index](../docs/README.md)
 - [Usage Guide](../docs/USAGE.md)
+- [CLI Reference](../docs/CLI_REFERENCE.md)
+- [Operator Runbook](../docs/OPERATOR.md)
+- [Demo Guide](../docs/DEMO.md)
+- [Roadmap](../ROADMAP.md)
+- [Architecture Decisions](../docs/adr/README.md)
 - [GOAD Lab Runbook](../docs/GOAD_LAB.md)
 - [Contributing](../CONTRIBUTING.md)
 - [Security Policy](../SECURITY.md)

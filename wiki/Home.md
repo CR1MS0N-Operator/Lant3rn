@@ -5,7 +5,11 @@ Welcome to the documentation wiki for **Lantern**, the codename for the next gen
 The current operational documentation lives in the repository root and `docs/`:
 
 - [README](../README.md) — project overview and quick start
+- [Documentation wiki index](../docs/README.md) — canonical in-repo documentation map and truth hierarchy
 - [Usage guide](../docs/USAGE.md) — build, configuration, CLI, exports, alert evidence, and risk scoring
+- [CLI reference](../docs/CLI_REFERENCE.md) — exact flags, output shapes, exit behavior, and compatibility notes
+- [Operator runbook](../docs/OPERATOR.md) — preflight, live collection, triage, evidence handling, and troubleshooting
+- [Demo guide](../docs/DEMO.md) — reproducible offline terminal recording
 - [GOAD lab runbook](../docs/GOAD_LAB.md) — current disposable Active Directory lab instructions
 - [Root architecture](../ARCHITECTURE.md) — current C data flow and the planned Lantern Go target
 - [Security policy](../SECURITY.md) — credential and engagement-data boundaries
