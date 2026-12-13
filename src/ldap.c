@@ -160,8 +160,8 @@ void ADUser_apply_ldap_attribute(ADUser *user, const char *attr, struct berval *
     } else if (strcasecmp(attr, "servicePrincipalName") == 0) {
         user->has_spn = 1;
     } else if (strcasecmp(attr, "userAccountControl") == 0) {
-        user->user_account_control = parse_uac(vals[0]);
-        if (user->user_account_control & UAC_WORKSTATION_TRUST_ACCOUNT) {
+        unsigned long user_account_control = parse_uac(vals[0]);
+        if (user_account_control & UAC_WORKSTATION_TRUST_ACCOUNT) {
             user->is_computer = 1;
         }
     } else if (strcasecmp(attr, "objectClass") == 0) {
