@@ -1039,6 +1039,23 @@ static LDAPTransport ldap_transport_for_uri(const char *uri) {
     return token_count > 0 ? selected : LDAP_TRANSPORT_INVALID;
 }
 
+static int next_uri_token(const char *uri, size_t *offset, char **token_out) {
+    size_t i = *offset;
+    *token_out = NULL;
+
+    while (uri_separator(uri[i])) i++;
+    if (!uri[i]) {
+        *offset = i;
+        return 0;
+    }
+
+    const char *token = uri + i;
+    while (uri[i] && !uri_separator(uri[i])) i++;
+    *offset = i;
+    *token_out = strndup(token, (size_t)(uri + i - token));
+    return *token_out ? 1 : -1;
+}
+
 static int tls_version_meets_minimum(const char *version) {
     if (!version || strncasecmp(version, "TLS", 3) != 0) return 0;
 
@@ -1115,6 +1132,64 @@ static int configure_tls(LDAP *ld, const Config *config) {
     return 0;
 }
 
+static LDAP *connect_ldap_endpoint(const Config *config, LDAPTransport transport, const char *uri) {
+    LDAP *ld = NULL;
+    int rc = ldap_initialize(&ld, uri);
+    if (rc != LDAP_SUCCESS) {
+        log_error("LDAP initialization failed: %s", ldap_err2string(rc));
+        return NULL;
+    }
+
+    // Paged results is an LDAPv3 control; libldap refuses controls on v2.
+    int version = LDAP_VERSION3;
+    rc = ldap_set_option(ld, LDAP_OPT_PROTOCOL_VERSION, &version);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP protocol version setup failed: %s", ldap_err2string(rc));
+        goto fail;
+    }
+
+    // libldap merges chased referral results into one response and drops the
+    // paging cookie, which would end the loop after the first page.
+    rc = ldap_set_option(ld, LDAP_OPT_REFERRALS, LDAP_OPT_OFF);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP referral setup failed: %s", ldap_err2string(rc));
+        goto fail;
+    }
+
+    if (transport != LDAP_TRANSPORT_LOCAL && configure_tls(ld, config) != 0) {
+        goto fail;
+    }
+
+    // Establish encrypted transport before credentials are prepared or sent.
+    // OpenLDAP backends do not all honor LDAP_OPT_X_TLS_PROTOCOL_MIN, so the
+    // negotiated session is checked explicitly before bind as well.
+    if (transport != LDAP_TRANSPORT_STARTTLS) {
+        rc = ldap_connect(ld);
+        if (rc != LDAP_SUCCESS) {
+            int connect_error = LDAP_SERVER_DOWN;
+            ldap_get_option(ld, LDAP_OPT_ERROR_NUMBER, &connect_error);
+            log_error("LDAP connection failed: %s", ldap_err2string(connect_error));
+            goto fail;
+        }
+    } else {
+        rc = ldap_start_tls_s(ld, NULL, NULL);
+        if (rc != LDAP_SUCCESS) {
+            log_error("LDAP StartTLS failed: %s; refusing to bind without transport encryption", ldap_err2string(rc));
+            goto fail;
+        }
+    }
+
+    if (transport != LDAP_TRANSPORT_LOCAL && verify_negotiated_tls_version(ld) != 0) {
+        goto fail;
+    }
+
+    return ld;
+
+fail:
+    ldap_unbind_ext_s(ld, NULL, NULL);
+    return NULL;
+}
+
 ADUser *fetch_real_users(const Config *config, int *count_out) {
     LDAP *ld = NULL;
     LDAPMessage *result = NULL;
@@ -1129,59 +1204,24 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         return NULL;
     }
 
-    // 1. Initialize connection
-    rc = ldap_initialize(&ld, config->ldap_uri);
-    if (rc != LDAP_SUCCESS) {
-        log_error("LDAP initialization failed: %s", ldap_err2string(rc));
+    // 1. Connect to the first endpoint that completes the required transport
+    // checks. Checking each endpoint explicitly preserves failover when one
+    // server is down or negotiates a disallowed TLS version.
+    size_t uri_offset = 0;
+    char *endpoint = NULL;
+    int endpoint_status = 0;
+    while ((endpoint_status = next_uri_token(config->ldap_uri, &uri_offset, &endpoint)) > 0) {
+        ld = connect_ldap_endpoint(config, transport, endpoint);
+        free(endpoint);
+        endpoint = NULL;
+        if (ld) break;
+    }
+    if (endpoint_status < 0) {
+        log_error("LDAP URI allocation failed");
         return NULL;
     }
-
-    // Paged results is an LDAPv3 control; libldap refuses controls on v2.
-    int version = LDAP_VERSION3;
-    rc = ldap_set_option(ld, LDAP_OPT_PROTOCOL_VERSION, &version);
-    if (rc != LDAP_OPT_SUCCESS) {
-        log_error("LDAP protocol version setup failed: %s", ldap_err2string(rc));
-        ldap_unbind_ext_s(ld, NULL, NULL);
-        return NULL;
-    }
-
-    // libldap merges chased referral results into one response and drops the
-    // paging cookie, which would end the loop after the first page.
-    rc = ldap_set_option(ld, LDAP_OPT_REFERRALS, LDAP_OPT_OFF);
-    if (rc != LDAP_OPT_SUCCESS) {
-        log_error("LDAP referral setup failed: %s", ldap_err2string(rc));
-        ldap_unbind_ext_s(ld, NULL, NULL);
-        return NULL;
-    }
-
-    if (transport != LDAP_TRANSPORT_LOCAL && configure_tls(ld, config) != 0) {
-        ldap_unbind_ext_s(ld, NULL, NULL);
-        return NULL;
-    }
-
-    // Establish encrypted transport before credentials are prepared or sent.
-    // OpenLDAP backends do not all honor LDAP_OPT_X_TLS_PROTOCOL_MIN, so the
-    // negotiated session is checked explicitly before bind as well.
-    if (transport == LDAP_TRANSPORT_LDAPS) {
-        rc = ldap_connect(ld);
-        if (rc != LDAP_SUCCESS) {
-            int connect_error = LDAP_SERVER_DOWN;
-            ldap_get_option(ld, LDAP_OPT_ERROR_NUMBER, &connect_error);
-            log_error("LDAP connection failed: %s", ldap_err2string(connect_error));
-            ldap_unbind_ext_s(ld, NULL, NULL);
-            return NULL;
-        }
-    } else if (transport == LDAP_TRANSPORT_STARTTLS) {
-        rc = ldap_start_tls_s(ld, NULL, NULL);
-        if (rc != LDAP_SUCCESS) {
-            log_error("LDAP StartTLS failed: %s; refusing to bind without transport encryption", ldap_err2string(rc));
-            ldap_unbind_ext_s(ld, NULL, NULL);
-            return NULL;
-        }
-    }
-
-    if (transport != LDAP_TRANSPORT_LOCAL && verify_negotiated_tls_version(ld) != 0) {
-        ldap_unbind_ext_s(ld, NULL, NULL);
+    if (!ld) {
+        log_error("LDAP connection failed on every configured endpoint");
         return NULL;
     }
 

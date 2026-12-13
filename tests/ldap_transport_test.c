@@ -51,6 +51,18 @@ int main(void) {
     CHECK(tls_version_meets_minimum(NULL) == 0,
           "missing TLS version is rejected");
 
+    size_t token_offset = 0;
+    char *token = NULL;
+    CHECK(next_uri_token(" ldaps://dc1.example, ldap://dc2.example ", &token_offset, &token) == 1 &&
+          token && strcmp(token, "ldaps://dc1.example") == 0,
+          "first failover URI token is decoded");
+    free(token);
+    token = NULL;
+    CHECK(next_uri_token(" ldaps://dc1.example, ldap://dc2.example ", &token_offset, &token) == 1 &&
+          token && strcmp(token, "ldap://dc2.example") == 0,
+          "second failover URI token is decoded");
+    free(token);
+
     LDAP *ld = NULL;
     Config config = {0};
     CHECK(ldap_initialize(&ld, "ldaps://127.0.0.1:636") == LDAP_SUCCESS,
