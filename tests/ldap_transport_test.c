@@ -23,6 +23,10 @@ int main(void) {
           "whitespace around a same-transport failover list is accepted");
     CHECK(ldap_transport_for_uri("ldaps://dc1.example ldap://dc2.example") == LDAP_TRANSPORT_INVALID,
           "mixed TLS transports are rejected");
+    CHECK(ldap_transport_for_uri("ldaps://dc1.example,ldaps://dc2.example") == LDAP_TRANSPORT_LDAPS,
+          "comma-separated same-transport failover list is accepted");
+    CHECK(ldap_transport_for_uri("ldaps://dc1.example,ldap://dc2.example") == LDAP_TRANSPORT_INVALID,
+          "comma-separated mixed TLS transports are rejected");
     CHECK(ldap_transport_for_uri("ldapi://%2Frun%2Fslapd ldaps://dc.example") == LDAP_TRANSPORT_INVALID,
           "mixed local and network transports are rejected");
     CHECK(ldap_transport_for_uri("dc.example:389") == LDAP_TRANSPORT_INVALID,
@@ -33,6 +37,19 @@ int main(void) {
           "empty URI is rejected");
     CHECK(ldap_transport_for_uri(NULL) == LDAP_TRANSPORT_INVALID,
           "NULL URI is rejected");
+
+    CHECK(tls_version_meets_minimum("TLSv1.2") == 1,
+          "OpenSSL TLS 1.2 version string is accepted");
+    CHECK(tls_version_meets_minimum("TLS1.3") == 1,
+          "GnuTLS TLS 1.3 version string is accepted");
+    CHECK(tls_version_meets_minimum("TLSv1.1") == 0,
+          "TLS 1.1 is rejected");
+    CHECK(tls_version_meets_minimum("TLS1.0") == 0,
+          "TLS 1.0 is rejected");
+    CHECK(tls_version_meets_minimum("SSLv3") == 0,
+          "SSLv3 is rejected");
+    CHECK(tls_version_meets_minimum(NULL) == 0,
+          "missing TLS version is rejected");
 
     LDAP *ld = NULL;
     Config config = {0};

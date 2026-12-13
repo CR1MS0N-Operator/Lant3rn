@@ -1009,9 +1009,13 @@ static LDAPTransport classify_uri_token(const char *token, size_t len) {
     return LDAP_TRANSPORT_INVALID;
 }
 
-// libldap accepts a whitespace-separated failover URI list. ACLGuard accepts
-// that form only when every entry uses the same transport; mixing TLS and
-// non-TLS transports would make the security properties depend on failover.
+// libldap accepts a failover URI list separated by commas or whitespace.
+// ACLGuard accepts that form only when every entry uses the same transport;
+// mixing TLS and non-TLS transports would make security depend on failover.
+static int uri_separator(char c) {
+    return c == ',' || isspace((unsigned char)c);
+}
+
 static LDAPTransport ldap_transport_for_uri(const char *uri) {
     LDAPTransport selected = LDAP_TRANSPORT_INVALID;
     size_t i = 0;
@@ -1019,11 +1023,11 @@ static LDAPTransport ldap_transport_for_uri(const char *uri) {
 
     if (!uri) return LDAP_TRANSPORT_INVALID;
     while (uri[i]) {
-        while (isspace((unsigned char)uri[i])) i++;
+        while (uri_separator(uri[i])) i++;
         if (!uri[i]) break;
 
         const char *token = uri + i;
-        while (uri[i] && !isspace((unsigned char)uri[i])) i++;
+        while (uri[i] && !uri_separator(uri[i])) i++;
         size_t len = (size_t)(uri + i - token);
         LDAPTransport transport = classify_uri_token(token, len);
         if (transport == LDAP_TRANSPORT_INVALID) return LDAP_TRANSPORT_INVALID;
@@ -1033,6 +1037,40 @@ static LDAPTransport ldap_transport_for_uri(const char *uri) {
         token_count++;
     }
     return token_count > 0 ? selected : LDAP_TRANSPORT_INVALID;
+}
+
+static int tls_version_meets_minimum(const char *version) {
+    if (!version || strncasecmp(version, "TLS", 3) != 0) return 0;
+
+    const char *p = version + 3;
+    if (*p == 'v' || *p == 'V') p++;
+
+    char *end = NULL;
+    long major = strtol(p, &end, 10);
+    if (end == p || *end != '.') return 0;
+
+    const char *minor_start = end + 1;
+    long minor = strtol(minor_start, &end, 10);
+    if (end == minor_start || *end != '\0') return 0;
+
+    return major > 1 || (major == 1 && minor >= 2);
+}
+
+static int verify_negotiated_tls_version(LDAP *ld) {
+    char *version = NULL;
+    int rc = ldap_get_option(ld, LDAP_OPT_X_TLS_VERSION, &version);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP TLS version check failed: %s", ldap_err2string(rc));
+        return -1;
+    }
+
+    int acceptable = tls_version_meets_minimum(version);
+    if (version) ldap_memfree(version);
+    if (!acceptable) {
+        log_error("LDAP negotiated TLS is below TLS 1.2 or unavailable; refusing to bind credentials");
+        return -1;
+    }
+    return 0;
 }
 
 static int configure_tls(LDAP *ld, const Config *config) {
@@ -1121,15 +1159,30 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         return NULL;
     }
 
-    // Simple bind sends credentials inside the LDAP PDU. A plain LDAP
-    // connection must complete StartTLS before the bind; failure is fatal.
-    if (transport == LDAP_TRANSPORT_STARTTLS) {
+    // Establish encrypted transport before credentials are prepared or sent.
+    // OpenLDAP backends do not all honor LDAP_OPT_X_TLS_PROTOCOL_MIN, so the
+    // negotiated session is checked explicitly before bind as well.
+    if (transport == LDAP_TRANSPORT_LDAPS) {
+        rc = ldap_connect(ld);
+        if (rc != LDAP_SUCCESS) {
+            int connect_error = LDAP_SERVER_DOWN;
+            ldap_get_option(ld, LDAP_OPT_ERROR_NUMBER, &connect_error);
+            log_error("LDAP connection failed: %s", ldap_err2string(connect_error));
+            ldap_unbind_ext_s(ld, NULL, NULL);
+            return NULL;
+        }
+    } else if (transport == LDAP_TRANSPORT_STARTTLS) {
         rc = ldap_start_tls_s(ld, NULL, NULL);
         if (rc != LDAP_SUCCESS) {
             log_error("LDAP StartTLS failed: %s; refusing to bind without transport encryption", ldap_err2string(rc));
             ldap_unbind_ext_s(ld, NULL, NULL);
             return NULL;
         }
+    }
+
+    if (transport != LDAP_TRANSPORT_LOCAL && verify_negotiated_tls_version(ld) != 0) {
+        ldap_unbind_ext_s(ld, NULL, NULL);
+        return NULL;
     }
 
     // 2. Prepare credentials
