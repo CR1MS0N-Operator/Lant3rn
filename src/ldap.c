@@ -1064,6 +1064,16 @@ static int configure_tls(LDAP *ld, const Config *config) {
             return -1;
         }
     }
+
+    // OpenLDAP uses the process-global TLS context unless the handle is
+    // explicitly given one. Build this handle's context after applying the
+    // CA, verification, and protocol options so they all take effect.
+    int client_context = 0;
+    rc = ldap_set_option(ld, LDAP_OPT_X_TLS_NEWCTX, &client_context);
+    if (rc != LDAP_OPT_SUCCESS) {
+        log_error("LDAP TLS context initialization failed: %s", ldap_err2string(rc));
+        return -1;
+    }
     return 0;
 }
 
