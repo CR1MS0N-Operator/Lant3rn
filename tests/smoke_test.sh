@@ -35,7 +35,7 @@ echo "$OUT" | grep -q "\"summary\""
 echo "$OUT" | grep -q "\"metric\""
 
 echo "[*] Running simulation script..."
-python3 scripts/simulate_kerberoasting.py >/dev/null
+go run scripts/simulate_kerberoasting.go >/dev/null
 OUT="$(./aclguard --mock alerts --recent --json)"
 echo "$OUT" | grep -q "AL-1004"
 

@@ -6,16 +6,16 @@ Thanks for contributing. The working baseline is C (v2.0.0 "Purple"); the Lanter
 
 ### Go (planned Lantern rewrite)
 
-There is no Go module or `cmd/lantern/` implementation in this baseline. Do not run Go build/test commands until those sources exist. See [ARCHITECTURE.md](ARCHITECTURE.md#2-lantern-go-target) for the target design: stdlib-first, with `github.com/go-ldap/ldap/v3` as the planned LDAP dependency.
+There is no Go module or `cmd/lantern/` implementation in this baseline. The fixture simulator is a single-file standard-library helper run with `go run`; do not treat it as the Lantern implementation. See [ARCHITECTURE.md](ARCHITECTURE.md#2-lantern-go-target) for the target design: stdlib-first, with `github.com/go-ldap/ldap/v3` as the planned LDAP dependency.
 
 ### C (current baseline)
 
 ```bash
 # Arch
-sudo pacman -S base-devel libldap json-c
+sudo pacman -S base-devel libldap json-c go
 
 # Ubuntu/Debian
-sudo apt install build-essential libldap2-dev libjson-c-dev python3
+sudo apt install build-essential libldap2-dev libjson-c-dev golang-go
 
 make clean && make
 ```
