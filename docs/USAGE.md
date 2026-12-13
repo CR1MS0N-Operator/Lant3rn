@@ -6,7 +6,7 @@ This guide describes the **C v2.0.0 “Purple”** baseline. The Lantern Go CLI,
 
 ## Build
 
-Build requirements: GCC, Make, OpenLDAP (`libldap`/`liblber`), and JSON-C development headers. Python 3 is also required for `make test`. For Ubuntu/Debian:
+Build requirements: GCC, Make, OpenLDAP with `LDAP_OPT_X_TLS_REQUIRE_SAN` support (tested with OpenLDAP 2.5), and JSON-C development headers. Python 3 is also required for `make test`. For Ubuntu/Debian:
 
 ```bash
 sudo apt install build-essential libldap2-dev libjson-c-dev python3
@@ -39,7 +39,9 @@ For the scripted demonstration, use `./scripts/demo_mock.sh`; it displays the ex
 
 Use only systems you own or are authorized to assess, with a dedicated read-only account. Read the [credential and data boundaries](../SECURITY.md) first.
 
-**Migrating an existing connection:** `ldap://` now requires StartTLS by default. If your server does not support it, configure `ldaps://` instead. Both modes verify the server certificate before sending credentials. Use a hostname on the certificate and configure OpenLDAP to trust the issuing CA (for example, set `LDAPTLS_CACERT` to the path of a trusted PEM CA bundle). TLS setup, upgrade or verification failure exits `1` without binding or retrying in cleartext.
+**Migrating an existing connection:** `ldap://` now requires StartTLS by default. If your server does not support it, configure `ldaps://` instead. TLS setup, upgrade or verification failure exits `1` without binding or retrying in cleartext.
+
+Both modes require a matching subject alternative name (SAN); a Common Name alone is insufficient. Configure OpenLDAP to trust the issuing CA (for example, set `LDAPTLS_CACERT` to the path of a trusted PEM CA bundle). For local tests, OpenLDAP 2.5 can check `localhost` against the machine hostname. Use that hostname with a matching DNS SAN or `127.0.0.1` with a matching IP SAN.
 
 All connection settings come from the environment; there is no config-file loader in the C baseline.
 
