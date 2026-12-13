@@ -9,6 +9,8 @@ Two layers are documented:
 
 Everything under the "Lantern" heading is the target design; nothing in this section exists in the tree yet.
 
+Supplementary visual models live in [docs/DIAGRAMS.md](docs/DIAGRAMS.md). The decisions that constrain both layers are recorded in [docs/adr/](docs/adr/README.md), and implementation sequencing is scoped in [ROADMAP.md](ROADMAP.md).
+
 ---
 
 ## 1. Current C Baseline
@@ -80,7 +82,6 @@ typedef struct {
     int primaryGroupID;  // AD primary group RID, -1 when unknown
     int has_spn;      // servicePrincipalName is present
     int is_computer;  // Computer account evidence from objectClass/UAC
-    unsigned long user_account_control; // AD userAccountControl flags
 
     struct {
         int isAdmin;           // Domain/Enterprise Admin membership
@@ -108,6 +109,20 @@ Live alert detectors use separate evidence rules. Kerberoasting alerts require `
 ### 1.5 Build
 
 `Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV, terminal-escape, `memberOf`, group-match, and LDAP-insights regression tests plus both smoke scripts).
+
+### 1.6 Verification and decision anchors
+
+The current-baseline behavior described above is anchored in executable code and regression tests rather than in historical wiki text:
+
+| Boundary | Canonical anchor | Decision record |
+| --- | --- | --- |
+| CLI parsing and subcommand surface | `print_usage` and `main` in `src/main.c`; detailed behavior in [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | [ADR 0006](docs/adr/0006-json-subcommands-over-legacy-exports.md) |
+| LDAP paging, referrals, ranged `memberOf`, and SID timing | `fetch_real_users` and ranged-retrieval helpers in `src/ldap.c`; `tests/test_memberof.c` | [ADR 0003](docs/adr/0003-fail-closed-ldap-evidence.md) |
+| Permission inference and risk scoring | `classify_group`, `analyze_primary_group`, and `analyze_user_permissions` in `src/ldap.c`; `tests/group_match_test.c` | [ADR 0004](docs/adr/0004-group-heuristics-are-review-leads.md) |
+| Mock/demo boundary | `src/mock.c`, `data/mock/`, `scripts/demo_mock.sh`, `scripts/record_demo.go` | [ADR 0005](docs/adr/0005-mock-fixtures-for-offline-demo.md) |
+| Terminal, CSV, and JSON output handling | `src/term_escape.c`, `src/export.c`, `src/ldap_insights.c` | [ADR 0007](docs/adr/0007-protect-terminal-and-spreadsheet-consumers.md) |
+
+Use the diagrams in [docs/DIAGRAMS.md](docs/DIAGRAMS.md) for operator trust boundaries, fail-closed gates, and the detailed analysis pipeline. They summarize this architecture; they do not replace the source and test anchors above.
 
 ---
 
@@ -209,7 +224,7 @@ Terminal-native graph exploration (Bubble Tea):
 | JSON findings | array of `Finding` objects, stable schema | CI gates, SIEM, harness pipelines |
 | CSV findings | same fields, escaped | spreadsheets, compliance evidence |
 | JSON graph | nodes + typed edges | research tooling, path queries |
-| MITRE mapping | `technique_id` + `technique_name` per finding | detection engineering, security-research |
+| MITRE mapping | `technique_id` + `technique_name` per finding | detection engineering, Azrael Security research publication |
 | Exit codes | 0/1/2/3 | CI/CD gates |
 | Audit event | one JSON line per scan to stdout | NightForge harness collector |
 
