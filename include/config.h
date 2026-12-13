@@ -10,6 +10,7 @@ typedef struct {
     char *bind_dn;   // Bind DN for authentication
     char *bind_pw;   // Bind password
     char *base_dn;   // Base DN for searches
+    int allow_cleartext; // ACLGUARD_ALLOW_CLEARTEXT=1: permit ldap:// without StartTLS
 } Config;
 
 // Environment variable names
@@ -17,6 +18,7 @@ typedef struct {
 #define ENV_BIND_DN  "ACLGUARD_BIND_DN"
 #define ENV_BIND_PW  "ACLGUARD_BIND_PW"
 #define ENV_BASE_DN  "ACLGUARD_BASE_DN"
+#define ENV_ALLOW_CLEARTEXT "ACLGUARD_ALLOW_CLEARTEXT"
 
 // Default values
 #define DEFAULT_LDAP_URI ""

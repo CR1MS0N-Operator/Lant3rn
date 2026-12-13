@@ -989,6 +989,19 @@ static int append_page_entries(LDAP *ld, LDAPMessage *result,
     return 0;
 }
 
+static int configure_tls(void) {
+    // Rebuild the CLI's default context before ldap_initialize: a fresh per-handle
+    // context can lose OpenLDAP's configured CA file and trust directory.
+    int policy = LDAP_OPT_X_TLS_DEMAND;
+    int is_server = 0;
+    if (ldap_set_option(NULL, LDAP_OPT_X_TLS_REQUIRE_CERT, &policy) != LDAP_OPT_SUCCESS ||
+        ldap_set_option(NULL, LDAP_OPT_X_TLS_NEWCTX, &is_server) != LDAP_OPT_SUCCESS) {
+        log_error("Could not require LDAP server certificate verification.");
+        return -1;
+    }
+    return 0;
+}
+
 ADUser *fetch_real_users(const Config *config, int *count_out) {
     LDAP *ld = NULL;
     LDAPMessage *result = NULL;
@@ -997,16 +1010,26 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
 
     *count_out = 0;
 
-    // Simple bind sends credentials inside the LDAP PDU; over ldap:// that is
-    // cleartext on the wire. Warn loudly when TLS is not in play.
-    if (strncmp(config->ldap_uri, "ldap://", 7) == 0) {
-        fprintf(stderr,
-                "warning: ACLGUARD_LDAP_URI is ldap:// — the bind password travels "
-                "in cleartext. Use ldaps:// or add StartTLS.\n");
+    // A libldap URI list could select a different transport on failover.
+    const char *uri = config->ldap_uri;
+    LDAPURLDesc *url = NULL;
+    if (!uri || strpbrk(uri, " \t\r\n\v\f,") || ldap_url_parse(uri, &url) != LDAP_URL_SUCCESS) {
+        log_error("ACLGUARD_LDAP_URI must be a single ldaps:// or ldap:// server URI.");
+        return NULL;
     }
+    int ldaps = strcasecmp(url->lud_scheme, "ldaps") == 0;
+    int valid = url->lud_host && *url->lud_host &&
+                (ldaps || strcasecmp(url->lud_scheme, "ldap") == 0);
+    ldap_free_urldesc(url);
+    if (!valid) {
+        log_error("ACLGUARD_LDAP_URI requires ldap:// or ldaps:// and a hostname.");
+        return NULL;
+    }
+    int cleartext = !ldaps && config->allow_cleartext;
+    if (!cleartext && configure_tls() != 0) return NULL;
 
     // 1. Initialize connection
-    rc = ldap_initialize(&ld, config->ldap_uri);
+    rc = ldap_initialize(&ld, uri);
     if (rc != LDAP_SUCCESS) {
         log_error("LDAP initialization failed: %s", ldap_err2string(rc));
         return NULL;
@@ -1028,6 +1051,19 @@ ADUser *fetch_real_users(const Config *config, int *count_out) {
         log_error("LDAP referral setup failed: %s", ldap_err2string(rc));
         ldap_unbind_ext_s(ld, NULL, NULL);
         return NULL;
+    }
+
+    if (cleartext) {
+        fprintf(stderr, "warning: ACLGUARD_ALLOW_CLEARTEXT=1 skips StartTLS; "
+                        "the bind password travels in cleartext.\n");
+    } else {
+        rc = ldaps ? ldap_connect(ld) : ldap_start_tls_s(ld, NULL, NULL);
+        if (rc != LDAP_SUCCESS || !ldap_tls_inplace(ld)) {
+            log_error("LDAP %s failed; refusing to bind. Check the server name and trusted CA.",
+                      ldaps ? "TLS connection" : "StartTLS");
+            ldap_unbind_ext_s(ld, NULL, NULL);
+            return NULL;
+        }
     }
 
     // 2. Prepare credentials

@@ -15,6 +15,8 @@ void load_env_config(Config *config) {
     config->bind_dn  = get_env_or_default(ENV_BIND_DN, DEFAULT_BIND_DN);
     config->bind_pw  = get_env_or_default(ENV_BIND_PW, DEFAULT_BIND_PW);
     config->base_dn  = get_env_or_default(ENV_BASE_DN, DEFAULT_BASE_DN);
+    const char *allow = getenv(ENV_ALLOW_CLEARTEXT);
+    config->allow_cleartext = allow && strcmp(allow, "1") == 0;
 }
 
 void Config_free(Config *config) {
@@ -26,4 +28,5 @@ void Config_free(Config *config) {
     config->bind_dn = NULL;
     config->bind_pw = NULL;
     config->base_dn = NULL;
+    config->allow_cleartext = 0;
 }
