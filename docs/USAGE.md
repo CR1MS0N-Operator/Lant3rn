@@ -1,6 +1,6 @@
 # ACLGuard usage guide
 
-[Back to the project](../README.md) · [Architecture](../ARCHITECTURE.md) · [Security policy](../SECURITY.md)
+[Back to the project](../README.md) · [Documentation wiki](README.md) · [CLI reference](CLI_REFERENCE.md) · [Operator runbook](OPERATOR.md) · [Architecture](../ARCHITECTURE.md) · [Roadmap](../ROADMAP.md) · [Security policy](../SECURITY.md)
 
 This guide describes the **C v2.0.0 “Purple”** baseline. The Lantern Go CLI, graph, and TUI are planned; their target contract is separate in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
@@ -33,7 +33,7 @@ Mock mode reads bundled synthetic JSON fixtures from `data/mock/`. It demonstrat
 
 The status response has a `summary` string and a `data` object. Alert counts, fixture version, and timestamps reflect the fixture contents, not measurements of a live environment. See the [status fixture](../data/mock/status.json) for a complete example.
 
-For the scripted demonstration, use `./scripts/demo_mock.sh`; it displays the existing fixtures without changing them. The offline smoke test (`make test`) runs `scripts/simulate_kerberoasting.py`, which adds a synthetic alert and updates fixture status; inspect any resulting fixture changes before committing.
+For the scripted demonstration, use `./scripts/demo_mock.sh`; it displays the existing fixtures without changing them. A reproducible terminal recording of the real mock commands is embedded in the [project README](../README.md#quick-start) and documented in [DEMO.md](DEMO.md). The offline smoke test (`make test`) runs `scripts/simulate_kerberoasting.py`, which adds a synthetic alert and updates fixture status; inspect any resulting fixture changes before committing.
 
 ## Connect to a directory
 
@@ -79,6 +79,8 @@ Omit `--mock` to query LDAP. Treat live output as sensitive directory intelligen
 Live runs page through `(objectClass=person)` under the base DN with the LDAPv3 paged results control, requesting 500 entries per page (the server may return fewer). If the server rejects the search or stops it early (size limit, time limit, administrative limit), the CLI prints an error and exits `1` instead of reporting a partial audit. When Active Directory ranges a large `memberOf` attribute, ACLGuard follows the remaining ranges; failure to complete that retrieval also exits `1`. Search references to other naming contexts are not followed; the CLI prints a warning with their count.
 
 ## CLI reference
+
+The concise grammar is below; [CLI_REFERENCE.md](CLI_REFERENCE.md) is the canonical detailed reference for dispatcher behavior, JSON shapes, output caveats, exit statuses, environment variables, and compatibility notes.
 
 ```text
 aclguard status [--json]
@@ -135,6 +137,23 @@ Live LDAP alerts use directory evidence rather than account-name guesses: Kerber
 
 The C implementation infers permission flags from `memberOf`; it does not read effective ACLs. Each `memberOf` value is parsed as its own DN and only the group's own CN (the first RDN) is classified, so parent OU and domain components never contribute. Well-known privileged `primaryGroupID` RIDs are also mapped. Built-in privileged groups (Domain Admins, Enterprise Admins, Schema Admins, Administrators, Group Policy Creator Owners, Domain Controllers, Key Admins, Enterprise Key Admins, Account Operators, Backup/Server/Print Operators, Power Users, Remote Desktop Users, Cert Publishers) are matched by well-known SID when the directory exposes `objectSid` and `isCriticalSystemObject` (Active Directory), so renamed or localized groups are still caught and same-named look-alikes are not. Without SIDs (for example OpenLDAP), and for DnsAdmins, which has no fixed RID, those groups are matched by exact, case-insensitive CN. The remaining signals are whole-word, case-insensitive keyword heuristics on the CN. Weights are added once per matching group and capped at 100. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
 
+### Current group and keyword evidence
+
+| Evidence in the group CN | Permission signal |
+| --- | --- |
+| Domain Admins, Domain Controllers, Schema Admins, Enterprise Admins, Group Policy Creator Owners, Key Admins, Enterprise Key Admins, Administrators, DnsAdmins | Admin membership |
+| Account Operators | Password reset |
+| Cert Publishers, Power Users, Server Operators, Print Operators, Backup Operators, Remote Desktop Users | ACL modification |
+| `Help Desk`, `Helpdesk`, or `Password Reset` as whole words | Password reset |
+| `Service`, `SQL`, `IIS`, or `Exchange` as whole words | Service account |
+| `Delegation` as a whole word | Authentication delegation |
+| `Secret` plus `Read` or `Reader` as whole words | Read secrets |
+| `Secret` plus `Write` or `Writer` as whole words | Write secrets |
+
+Keyword matching is case-insensitive and recognizes CamelCase boundaries, so `SQLServerAdmins` can match the service signal while `SECRETARIAT READERS` does not match the secret signal. A trailing plural `s` is accepted for keyword terms. These rules are regression-tested in `tests/group_match_test.c`.
+
+The `isPrivileged` rollup is narrower than its name suggests in the current implementation: admin, password-reset, and ACL-modification evidence set it, while service-account, delegation, read-secret, and write-secret evidence do not. Live “Privileged Group Change” alerts use that narrower rollup. Treat `isPrivileged` as current alert semantics rather than a union of every permission flag; the roadmap tracks the design decision needed here.
+
 | Signal | Weight per matching group | Current ATT&CK mapping |
 | --- | --- | --- |
 | Admin membership | 40 | T1078.002 — Valid Accounts: Domain Accounts |
@@ -155,4 +174,4 @@ make test
 
 This runs the CSV export, terminal-escape, `memberOf`, group-match, and LDAP-insights regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
 
-For development conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md). For future graph and integration work, see [ARCHITECTURE.md](../ARCHITECTURE.md) and [integration targets](INTEGRATIONS.md).
+For development conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md). For future graph and integration work, see [ARCHITECTURE.md](../ARCHITECTURE.md), [ROADMAP.md](../ROADMAP.md), and [integration targets](INTEGRATIONS.md). For the decisions behind current boundaries, see the [ADR index](adr/README.md).
