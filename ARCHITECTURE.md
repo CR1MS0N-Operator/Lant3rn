@@ -9,6 +9,8 @@ Two layers are documented:
 
 Everything under the "Lantern" heading is the target design; nothing in this section exists in the tree yet.
 
+Supplementary visual models live in [docs/DIAGRAMS.md](docs/DIAGRAMS.md). The decisions that constrain both layers are recorded in [docs/adr/](docs/adr/README.md), and implementation sequencing is scoped in [ROADMAP.md](ROADMAP.md).
+
 ---
 
 ## 1. Current C Baseline
@@ -64,9 +66,7 @@ flowchart LR
     Mock --> Stdout
 ```
 
-Live collection is fail-closed. `ldap.c` accepts one server URI and verifies TLS before LDAPv3 simple bind: implicit TLS for `ldaps://`, StartTLS for `ldap://`. It never retries without TLS. Only the [explicit lab override](docs/USAGE.md#connect-to-a-directory) skips StartTLS.
-
-The collector disables referral chasing and pages the user search. Size/time/administrative limit errors, malformed pages, and incomplete ranged `memberOf` retrieval make `fetch_real_users` fail instead of emitting a partial user set. Referrals to other naming contexts are not followed; their count is warned about after the search. Group SID resolution is deliberately deferred until paging completes so those base-object lookups do not interleave with the paged search on the same connection. Mock mode is a separate fixture-backed path: it does not connect to LDAP and does not build `ADUser` records.
+Live collection is fail-closed. `ldap.c` binds with LDAPv3 simple bind, disables referral chasing, and pages the user search. Size/time/administrative limit errors, malformed pages, and incomplete ranged `memberOf` retrieval make `fetch_real_users` fail instead of emitting a partial user set. Referrals to other naming contexts are not followed; their count is warned about after the search. Group SID resolution is deliberately deferred until paging completes so those base-object lookups do not interleave with the paged search on the same connection. Mock mode is a separate fixture-backed path: it does not connect to LDAP and does not build `ADUser` records.
 
 ### 1.3 Core data structure (`ADUser`)
 
@@ -82,7 +82,6 @@ typedef struct {
     int primaryGroupID;  // AD primary group RID, -1 when unknown
     int has_spn;      // servicePrincipalName is present
     int is_computer;  // Computer account evidence from objectClass/UAC
-    unsigned long user_account_control; // AD userAccountControl flags
 
     struct {
         int isAdmin;           // Domain/Enterprise Admin membership
@@ -110,6 +109,20 @@ Live alert detectors use separate evidence rules. Kerberoasting alerts require `
 ### 1.5 Build
 
 `Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV, terminal-escape, `memberOf`, group-match, and LDAP-insights regression tests plus both smoke scripts).
+
+### 1.6 Verification and decision anchors
+
+The current-baseline behavior described above is anchored in executable code and regression tests rather than in historical wiki text:
+
+| Boundary | Canonical anchor | Decision record |
+| --- | --- | --- |
+| CLI parsing and subcommand surface | `print_usage` and `main` in `src/main.c`; detailed behavior in [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) | [ADR 0006](docs/adr/0006-json-subcommands-over-legacy-exports.md) |
+| LDAP paging, referrals, ranged `memberOf`, and SID timing | `fetch_real_users` and ranged-retrieval helpers in `src/ldap.c`; `tests/test_memberof.c` | [ADR 0003](docs/adr/0003-fail-closed-ldap-evidence.md) |
+| Permission inference and risk scoring | `classify_group`, `analyze_primary_group`, and `analyze_user_permissions` in `src/ldap.c`; `tests/group_match_test.c` | [ADR 0004](docs/adr/0004-group-heuristics-are-review-leads.md) |
+| Mock/demo boundary | `src/mock.c`, `data/mock/`, `scripts/demo_mock.sh`, `scripts/record_demo.go` | [ADR 0005](docs/adr/0005-mock-fixtures-for-offline-demo.md) |
+| Terminal, CSV, and JSON output handling | `src/term_escape.c`, `src/export.c`, `src/ldap_insights.c` | [ADR 0007](docs/adr/0007-protect-terminal-and-spreadsheet-consumers.md) |
+
+Use the diagrams in [docs/DIAGRAMS.md](docs/DIAGRAMS.md) for operator trust boundaries, fail-closed gates, and the detailed analysis pipeline. They summarize this architecture; they do not replace the source and test anchors above.
 
 ---
 
@@ -182,7 +195,7 @@ flowchart LR
 ### 2.4 CLI contract (target)
 
 ```
-lantern collect --uri ldap://dc01:389 --base-dn DC=corp,DC=local [--out graph.json]
+lantern collect --uri ldaps://dc01:636 --base-dn DC=corp,DC=local [--out graph.json]
 lantern graph --in graph.json query "MemberOf->Group(name=Domain Admins)"
 lantern audit [--risk-threshold 60] [--format json|csv|text]
 lantern serve --in graph.json            # local HTTP/JSON API for tooling
@@ -211,7 +224,7 @@ Terminal-native graph exploration (Bubble Tea):
 | JSON findings | array of `Finding` objects, stable schema | CI gates, SIEM, harness pipelines |
 | CSV findings | same fields, escaped | spreadsheets, compliance evidence |
 | JSON graph | nodes + typed edges | research tooling, path queries |
-| MITRE mapping | `technique_id` + `technique_name` per finding | detection engineering, security-research |
+| MITRE mapping | `technique_id` + `technique_name` per finding | detection engineering, Azrael Security research publication |
 | Exit codes | 0/1/2/3 | CI/CD gates |
 | Audit event | one JSON line per scan to stdout | NightForge harness collector |
 
@@ -232,7 +245,7 @@ Terminal-native graph exploration (Bubble Tea):
 ### 2.7 Security posture of the target
 
 - **Read-only LDAP**: bind with a read-only account; no writes ever issued.
-- **LDAPS/GSSAPI by default**; plain `ldap://` requires explicit `--insecure` (or refused).
+- **Protected LDAP transport by default**; the current C baseline already uses LDAPS or mandatory StartTLS, and the Lantern target adds GSSAPI without an insecure plaintext bypass.
 - Credentials only via env var / config file with `0600` perms; never on the command line (visible in `ps`).
 - Engagement data boundary: findings and graph exports are treated as sensitive AD data — see [SECURITY.md](SECURITY.md).
 

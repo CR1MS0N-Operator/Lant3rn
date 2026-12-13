@@ -1,12 +1,12 @@
 # ACLGuard usage guide
 
-[Back to the project](../README.md) · [Architecture](../ARCHITECTURE.md) · [Security policy](../SECURITY.md)
+[Back to the project](../README.md) · [Documentation wiki](README.md) · [CLI reference](CLI_REFERENCE.md) · [Operator runbook](OPERATOR.md) · [Architecture](../ARCHITECTURE.md) · [Roadmap](../ROADMAP.md) · [Security policy](../SECURITY.md)
 
 This guide describes the **C v2.0.0 “Purple”** baseline. The Lantern Go CLI, graph, and TUI are planned; their target contract is separate in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## Build
 
-Build requirements: GCC, Make, OpenLDAP with `LDAP_OPT_X_TLS_REQUIRE_SAN` support (tested with OpenLDAP 2.5), and JSON-C development headers. Python 3 is also required for `make test`. For Ubuntu/Debian:
+Build requirements: GCC, Make, OpenLDAP (`libldap`/`liblber`), and JSON-C development headers. Python 3 is also required for `make test`. For Ubuntu/Debian:
 
 ```bash
 sudo apt install build-essential libldap2-dev libjson-c-dev python3
@@ -33,26 +33,21 @@ Mock mode reads bundled synthetic JSON fixtures from `data/mock/`. It demonstrat
 
 The status response has a `summary` string and a `data` object. Alert counts, fixture version, and timestamps reflect the fixture contents, not measurements of a live environment. See the [status fixture](../data/mock/status.json) for a complete example.
 
-For the scripted demonstration, use `./scripts/demo_mock.sh`; it displays the existing fixtures without changing them. The offline smoke test (`make test`) runs `scripts/simulate_kerberoasting.py`, which adds a synthetic alert and updates fixture status; inspect any resulting fixture changes before committing.
+For the scripted demonstration, use `./scripts/demo_mock.sh`; it displays the existing fixtures without changing them. A reproducible terminal recording of the real mock commands is embedded in the [project README](../README.md#quick-start) and documented in [DEMO.md](DEMO.md). The offline smoke test (`make test`) runs `scripts/simulate_kerberoasting.py`, which adds a synthetic alert and updates fixture status; inspect any resulting fixture changes before committing.
 
 ## Connect to a directory
 
-Use only systems you own or are authorized to assess, with a dedicated read-only account. Read the [credential and data boundaries](../SECURITY.md) first.
-
-**Migrating an existing connection:** `ldap://` now requires StartTLS by default. If your server does not support it, configure `ldaps://` instead. TLS setup, upgrade or verification failure exits `1` without binding or retrying in cleartext.
-
-Both modes require a matching subject alternative name (SAN); a Common Name alone is insufficient. Configure OpenLDAP to trust the issuing CA (for example, set `LDAPTLS_CACERT` to the path of a trusted PEM CA bundle). For local tests, OpenLDAP 2.5 can check `localhost` against the machine hostname. Use that hostname with a matching DNS SAN or `127.0.0.1` with a matching IP SAN.
+Use only systems you own or are authorized to assess, with a dedicated read-only account. Live LDAP connections are transport-encrypted: prefer `ldaps://`; an `ldap://` URI is upgraded with mandatory StartTLS before binding and fails closed when TLS cannot be established. Certificate and hostname verification are mandatory and TLS 1.2 is the minimum protocol version. GSSAPI is planned, not provided by these instructions. Read the [credential, transport, and data boundaries](../SECURITY.md) first.
 
 All connection settings come from the environment; there is no config-file loader in the C baseline.
 
 | Variable | Purpose |
 | --- | --- |
-| `ACLGUARD_LDAP_URI` | One server URI: `ldaps://ad.lab.example:636` or `ldap://ad.lab.example:389` (StartTLS). Schemes are case-insensitive; URI lists are rejected. |
+| `ACLGUARD_LDAP_URI` | LDAP URI, for example `ldaps://ad.lab.example:636` |
 | `ACLGUARD_BIND_DN` | Distinguished name of a read-only bind account |
 | `ACLGUARD_BIND_PW` | Bind password |
 | `ACLGUARD_BASE_DN` | Base DN for directory searches |
-
-**Isolated labs only:** `ACLGUARD_ALLOW_CLEARTEXT=1` skips StartTLS on `ldap://` and prints a warning. This exposes the password and directory data on the network. Use disposable credentials and scope the override to a single command, never a shell profile or shared configuration. No other value enables it, and it never weakens `ldaps://`.
+| `ACLGUARD_LDAP_TLS_CA_FILE` | Optional PEM file for a private enterprise CA used to verify the directory certificate |
 
 Optional live-output controls are separate from the connection settings:
 
@@ -80,11 +75,13 @@ export ACLGUARD_BIND_PW
 unset ACLGUARD_BIND_PW
 ```
 
-Omit `--mock` to query LDAP. Treat live output as sensitive directory intelligence; redact usernames, DNs, and domain names before publication.
+Omit `--mock` to query LDAP. Use a host name that matches the directory certificate; IP-address connections normally fail hostname verification unless the certificate has a matching IP SAN. When the directory uses a private enterprise CA, export that CA in PEM form and set `ACLGUARD_LDAP_TLS_CA_FILE` before running. Treat live output as sensitive directory intelligence; redact usernames, DNs, and domain names before publication.
 
 Live runs page through `(objectClass=person)` under the base DN with the LDAPv3 paged results control, requesting 500 entries per page (the server may return fewer). If the server rejects the search or stops it early (size limit, time limit, administrative limit), the CLI prints an error and exits `1` instead of reporting a partial audit. When Active Directory ranges a large `memberOf` attribute, ACLGuard follows the remaining ranges; failure to complete that retrieval also exits `1`. Search references to other naming contexts are not followed; the CLI prints a warning with their count.
 
 ## CLI reference
+
+The concise grammar is below; [CLI_REFERENCE.md](CLI_REFERENCE.md) is the canonical detailed reference for dispatcher behavior, JSON shapes, output caveats, exit statuses, environment variables, and compatibility notes.
 
 ```text
 aclguard status [--json]
@@ -115,17 +112,14 @@ Subcommand JSON is an object with `summary` and `data` fields; the fields inside
 ./aclguard --mock alerts --recent --json > alerts.json
 ```
 
-Legacy exports remain available but are deprecated. They query live LDAP and write per-user records, not the subcommand envelope. Keep the three non-secret connection variables from the directory setup above, then prompt for the password again (the earlier example unsets it). In the current C CLI, the legacy flags work only without filename arguments: a filename is incorrectly parsed as a subcommand and rejected as an unknown command. Run the bare flags under a private umask, let the CLI write its default filenames, then move those files if names or locations matter. Moving a file does not tighten permissions it already has:
+Legacy exports remain available but are deprecated. They query live LDAP and write per-user records, not the subcommand envelope. Keep the non-secret connection variables from the directory setup above, then prompt for the password again (the earlier example unsets it). In the current C CLI, the legacy flags work only without filename arguments: a filename is incorrectly parsed as a subcommand and rejected as an unknown command. Run the bare flags, let the CLI write its default filenames, then move those files if names or locations matter. The CLI writes exports owner-only and refuses output symlinks where the platform supports it:
 
 ```bash
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
 echo
 export ACLGUARD_BIND_PW
 export_dir="$(mktemp -d)"
-(
-  umask 077
-  ./aclguard --export-json --export-csv
-)
+./aclguard --export-json --export-csv
 mv aclguard_users.json "$export_dir/users.json"
 mv aclguard_users.csv "$export_dir/users.csv"
 unset ACLGUARD_BIND_PW
@@ -140,6 +134,23 @@ Live LDAP alerts use directory evidence rather than account-name guesses: Kerber
 ## Interpret the risk score
 
 The C implementation infers permission flags from `memberOf`; it does not read effective ACLs. Each `memberOf` value is parsed as its own DN and only the group's own CN (the first RDN) is classified, so parent OU and domain components never contribute. Well-known privileged `primaryGroupID` RIDs are also mapped. Built-in privileged groups (Domain Admins, Enterprise Admins, Schema Admins, Administrators, Group Policy Creator Owners, Domain Controllers, Key Admins, Enterprise Key Admins, Account Operators, Backup/Server/Print Operators, Power Users, Remote Desktop Users, Cert Publishers) are matched by well-known SID when the directory exposes `objectSid` and `isCriticalSystemObject` (Active Directory), so renamed or localized groups are still caught and same-named look-alikes are not. Without SIDs (for example OpenLDAP), and for DnsAdmins, which has no fixed RID, those groups are matched by exact, case-insensitive CN. The remaining signals are whole-word, case-insensitive keyword heuristics on the CN. Weights are added once per matching group and capped at 100. The ATT&CK label follows the implementation's permission-priority order, not a complete list of every technique a principal might enable.
+
+### Current group and keyword evidence
+
+| Evidence in the group CN | Permission signal |
+| --- | --- |
+| Domain Admins, Domain Controllers, Schema Admins, Enterprise Admins, Group Policy Creator Owners, Key Admins, Enterprise Key Admins, Administrators, DnsAdmins | Admin membership |
+| Account Operators | Password reset |
+| Cert Publishers, Power Users, Server Operators, Print Operators, Backup Operators, Remote Desktop Users | ACL modification |
+| `Help Desk`, `Helpdesk`, or `Password Reset` as whole words | Password reset |
+| `Service`, `SQL`, `IIS`, or `Exchange` as whole words | Service account |
+| `Delegation` as a whole word | Authentication delegation |
+| `Secret` plus `Read` or `Reader` as whole words | Read secrets |
+| `Secret` plus `Write` or `Writer` as whole words | Write secrets |
+
+Keyword matching is case-insensitive and recognizes CamelCase boundaries, so `SQLServerAdmins` can match the service signal while `SECRETARIAT READERS` does not match the secret signal. A trailing plural `s` is accepted for keyword terms. These rules are regression-tested in `tests/group_match_test.c`.
+
+The `isPrivileged` rollup is narrower than its name suggests in the current implementation: admin, password-reset, and ACL-modification evidence set it, while service-account, delegation, read-secret, and write-secret evidence do not. Live “Privileged Group Change” alerts use that narrower rollup. Treat `isPrivileged` as current alert semantics rather than a union of every permission flag; the roadmap tracks the design decision needed here.
 
 | Signal | Weight per matching group | Current ATT&CK mapping |
 | --- | --- | --- |
@@ -159,6 +170,6 @@ These are the tool's existing mappings, not confirmation of exploitability. Dire
 make test
 ```
 
-This runs the CSV export, terminal-escape, `memberOf`, group-match, LDAP transport, and LDAP-insights regression tests, the offline smoke test, and the live LDAP smoke test. The transport test uses a loopback listener and synthetic credentials. The live test skips unless all four required `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
+This runs the CSV export, terminal-escape, `memberOf`, group-match, LDAP-transport, and LDAP-insights regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
 
-For development conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md). For future graph and integration work, see [ARCHITECTURE.md](../ARCHITECTURE.md) and [integration targets](INTEGRATIONS.md).
+For development conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md). For future graph and integration work, see [ARCHITECTURE.md](../ARCHITECTURE.md), [ROADMAP.md](../ROADMAP.md), and [integration targets](INTEGRATIONS.md). For the decisions behind current boundaries, see the [ADR index](adr/README.md).

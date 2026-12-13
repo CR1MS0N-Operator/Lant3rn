@@ -5,7 +5,11 @@ Welcome to the documentation wiki for **Lantern**, the codename for the next gen
 The current operational documentation lives in the repository root and `docs/`:
 
 - [README](../README.md) — project overview and quick start
+- [Documentation wiki index](../docs/README.md) — canonical in-repo documentation map and truth hierarchy
 - [Usage guide](../docs/USAGE.md) — build, configuration, CLI, exports, alert evidence, and risk scoring
+- [CLI reference](../docs/CLI_REFERENCE.md) — exact flags, output shapes, exit behavior, and compatibility notes
+- [Operator runbook](../docs/OPERATOR.md) — preflight, live collection, triage, evidence handling, and troubleshooting
+- [Demo guide](../docs/DEMO.md) — reproducible offline terminal recording
 - [GOAD lab runbook](../docs/GOAD_LAB.md) — current disposable Active Directory lab instructions
 - [Root architecture](../ARCHITECTURE.md) — current C data flow and the planned Lantern Go target
 - [Security policy](../SECURITY.md) — credential and engagement-data boundaries
@@ -38,7 +42,7 @@ Current limitations are explicit:
 
 - Direct and primary group memberships only; no nested-group or cross-domain path resolution
 - Group-name/SID evidence and keyword heuristics, not raw DACL/ACE parsing or proof of effective permissions
-- LDAP simple bind over verified LDAPS or StartTLS by default; GSSAPI remains planned
+- TLS-protected LDAP simple bind in the C baseline; GSSAPI is a planned Lantern feature
 - Planned Go graph, TUI, deterministic output contract, and integration API are not implemented yet
 
 ## Quick start
@@ -53,7 +57,7 @@ Mock mode reads synthetic fixtures from `data/mock/` and requires neither a dire
 
 ## Security
 
-ACLGuard is read-only and only for systems you own or are authorized to assess. Keep TLS enabled for live runs. Scan output contains sensitive directory intelligence. See [SECURITY.md](../SECURITY.md) before using or publishing it.
+ACLGuard is read-only and only for systems you own or are authorized to assess. Live LDAP traffic uses LDAPS or mandatory StartTLS with certificate verification; a connection that cannot negotiate TLS fails before binding. Scan output contains sensitive directory intelligence. See [SECURITY.md](../SECURITY.md) before using or publishing it.
 
 ## Support
 

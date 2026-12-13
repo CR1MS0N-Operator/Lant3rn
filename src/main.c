@@ -1,4 +1,5 @@
 // src/main.c
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -132,8 +133,6 @@ static int handle_legacy(int argc, char *argv[]) {
 
     int export_csv = 0;
     int export_json = 0;
-    char *csv_filename = "aclguard_users.csv";
-    char *json_filename = "aclguard_users.json";
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--export-csv") == 0) {
@@ -205,18 +204,23 @@ static int handle_legacy(int argc, char *argv[]) {
     printf("Privileged Users: %d\n", privileged_count);
     printf("═══════════════════════════════════════════════════════════════════════════════════\n");
 
-    if (export_csv) {
-        export_to_csv(csv_filename, users, user_count);
+    int export_failed = 0;
+    if (export_csv && export_to_csv("aclguard_users.csv", users, user_count) != 0) {
+        export_failed = 1;
     }
 
-    if (export_json) {
-        export_to_json(json_filename, users, user_count);
+    if (export_json && export_to_json("aclguard_users.json", users, user_count) != 0) {
+        export_failed = 1;
     }
     ADUser_list_free(users, user_count);
-    return 0;
+    return export_failed ? 1 : 0;
 }
 
 int main(int argc, char *argv[]) {
+    // A directory server closing mid-write must surface as an LDAP error,
+    // not terminate the audit process with SIGPIPE.
+    signal(SIGPIPE, SIG_IGN);
+
     int mock_mode = 0;
     int json_output = 0;
     int show_help = 0;

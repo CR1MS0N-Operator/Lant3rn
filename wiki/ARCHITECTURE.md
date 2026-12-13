@@ -212,7 +212,7 @@ ldap_unbind_ext_s() → free() → exit()
 
 ### LDAP Security
 - **Authentication**: Uses SASL simple bind
-- **Connection**: Unencrypted LDAP (not LDAPS)
+- **Connection**: LDAPS or mandatory StartTLS with certificate verification and TLS 1.2 minimum
 - **Query Scope**: Limited to user objects and group memberships
 - **Error Handling**: Generic error messages to prevent information disclosure
 
