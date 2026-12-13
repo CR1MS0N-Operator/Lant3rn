@@ -16,16 +16,20 @@ static const char* safe_str(const char* s) {
 // following a symlink and force owner-only permissions even under a
 // permissive umask.
 static FILE *open_private_output(const char *filename) {
-    int flags = O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC;
+    int flags = O_WRONLY | O_CREAT | O_CLOEXEC;
 #ifdef O_NOFOLLOW
     flags |= O_NOFOLLOW;
 #endif
     int fd = open(filename, flags, 0600);
     if (fd < 0) return NULL;
-    if (fchmod(fd, 0600) != 0) {
+
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+        fchmod(fd, 0600) != 0 || ftruncate(fd, 0) != 0) {
         close(fd);
         return NULL;
     }
+
     FILE *fp = fdopen(fd, "w");
     if (!fp) close(fd);
     return fp;
@@ -67,11 +71,11 @@ static void write_csv_field(FILE *fp, const char *value) {
     fputc('"', fp);
 }
 
-void export_to_csv(const char *filename, ADUser *users, int count) {
+int export_to_csv(const char *filename, ADUser *users, int count) {
     FILE *fp = open_private_output(filename);
     if (!fp) {
         perror("[ERROR] export open failed");
-        return;
+        return -1;
     }
 
     fprintf(fp, "Username,CN,Email,Groups,IsAdmin,CanResetPass,CanModifyACL,CanDelegate,HasServiceAcct,CanReadSecrets,CanWriteSecrets,Risk,MITRE_Attack_ID,MITRE_Attack_Name\n");
@@ -101,11 +105,17 @@ void export_to_csv(const char *filename, ADUser *users, int count) {
         free(groups);
     }
 
-    fclose(fp);
+    int write_failed = ferror(fp);
+    if (fclose(fp) != 0) write_failed = 1;
+    if (write_failed) {
+        fprintf(stderr, "[ERROR] export write failed for %s\n", filename);
+        return -1;
+    }
     printf("[INFO] Exported %d users to %s (CSV)\n", count, filename);
+    return 0;
 }
 
-void export_to_json(const char *filename, ADUser *users, int count) {
+int export_to_json(const char *filename, ADUser *users, int count) {
     struct json_object *jarray = json_object_new_array();
 
     for (int i = 0; i < count; i++) {
@@ -138,13 +148,18 @@ void export_to_json(const char *filename, ADUser *users, int count) {
     if (!fp) {
         perror("[ERROR] export open failed");
         json_object_put(jarray);
-        return;
+        return -1;
     }
 
     fprintf(fp, "%s\n", json_object_to_json_string_ext(jarray, JSON_C_TO_STRING_PRETTY));
-    fclose(fp);
-
+    int write_failed = ferror(fp);
+    if (fclose(fp) != 0) write_failed = 1;
     json_object_put(jarray);
 
+    if (write_failed) {
+        fprintf(stderr, "[ERROR] export write failed for %s\n", filename);
+        return -1;
+    }
     printf("[INFO] Exported %d users to %s (JSON)\n", count, filename);
+    return 0;
 }

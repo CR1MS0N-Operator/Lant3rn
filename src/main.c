@@ -204,15 +204,16 @@ static int handle_legacy(int argc, char *argv[]) {
     printf("Privileged Users: %d\n", privileged_count);
     printf("═══════════════════════════════════════════════════════════════════════════════════\n");
 
-    if (export_csv) {
-        export_to_csv("aclguard_users.csv", users, user_count);
+    int export_failed = 0;
+    if (export_csv && export_to_csv("aclguard_users.csv", users, user_count) != 0) {
+        export_failed = 1;
     }
 
-    if (export_json) {
-        export_to_json("aclguard_users.json", users, user_count);
+    if (export_json && export_to_json("aclguard_users.json", users, user_count) != 0) {
+        export_failed = 1;
     }
     ADUser_list_free(users, user_count);
-    return 0;
+    return export_failed ? 1 : 0;
 }
 
 int main(int argc, char *argv[]) {
