@@ -24,6 +24,7 @@ config.cfg
 # Output files (user-generated)
 *.csv
 *.json
+!.security/secscan.json
 
 # OS
 .DS_Store
@@ -31,4 +32,5 @@ Thumbs.db
 
 # Test binaries
 tests/group_match_test
+tests/ldap_transport_test
 tests/term_escape_test

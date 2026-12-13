@@ -42,7 +42,7 @@ Build and run from the repository root:
 
 ```bash
 make clean && make
-export ACLGUARD_LDAP_URI="ldap://lab-dc.example:389"
+export ACLGUARD_LDAP_URI="ldaps://lab-dc.example:636"
 export ACLGUARD_BIND_DN="CN=AuditReader,CN=Users,DC=lab,DC=example"
 export ACLGUARD_BASE_DN="DC=lab,DC=example"
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
@@ -54,7 +54,7 @@ export ACLGUARD_BIND_PW
 unset ACLGUARD_BIND_PW
 ```
 
-The C baseline uses plain LDAP simple bind. The bind password is cleartext on `ldap://`, so use this only inside the isolated lab or inside a protected tunnel. Do not test credentials with a password on the `ldapsearch` command line; use `-W` if you need `ldapsearch` for troubleshooting.
+The C baseline protects simple bind with LDAPS or mandatory StartTLS and requires certificate verification. If the lab directory uses a private CA, set `ACLGUARD_LDAP_TLS_CA_FILE` to its PEM certificate. Do not test credentials with a password on the `ldapsearch` command line; use `-W` if you need `ldapsearch` for troubleshooting.
 
 ## Behavior worth validating
 
@@ -73,14 +73,11 @@ The GOAD runbook has concrete versions of the Active Directory checks, including
 
 ## Legacy exports in a lab
 
-The deprecated legacy export flags write per-user records. In the current C CLI they only work without filename arguments. Run them bare under a private umask and move the default files; moving a file does not tighten permissions it already has:
+The deprecated legacy export flags write per-user records. In the current C CLI they only work without filename arguments. Run them bare and move the default files; the exports are owner-only even under a permissive umask:
 
 ```bash
 export_dir="$(mktemp -d)"
-(
-  umask 077
-  ./aclguard --export-json --export-csv
-)
+./aclguard --export-json --export-csv
 mv aclguard_users.json "$export_dir/lab-users.json"
 mv aclguard_users.csv "$export_dir/lab-users.csv"
 ```

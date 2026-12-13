@@ -12,7 +12,7 @@ Before a live run:
 - Use a dedicated least-privilege read-only bind account, never a Domain Admin account.
 - Scope `ACLGUARD_BASE_DN` to the smallest subtree needed.
 - Treat bind credentials and exports as sensitive engagement material.
-- Read [SECURITY.md](../SECURITY.md). On the current `main` baseline, a plain `ldap://` simple bind sends the password in cleartext; keep such use inside an isolated lab or protected tunnel. Transport hardening is tracked in the [roadmap](../ROADMAP.md).
+- Read [SECURITY.md](../SECURITY.md). Prefer `ldaps://`; an `ldap://` URI is upgraded with mandatory StartTLS before binding. Certificate and hostname verification and the TLS 1.2 minimum are enforced before the password is sent; fix certificate trust rather than bypassing verification.
 
 ## Operator workflow
 
@@ -63,6 +63,7 @@ Expected result:
 - terminal escape regression passes.
 - `memberOf` parsing and ranged-retrieval regression passes.
 - group classification checks pass.
+- LDAP transport regression checks pass.
 - mock smoke test passes.
 - live LDAP smoke test skips with exit `0` when live credentials are absent.
 
@@ -80,7 +81,7 @@ For a disposable Active Directory target, follow [GOAD_LAB.md](GOAD_LAB.md). Wha
 
 | Fact | Example placeholder | Confirm with |
 | --- | --- | --- |
-| Directory URI | `ldap://ad.lab.example:389` | Network/firewall and directory service configuration |
+| Directory URI | `ldaps://ad.lab.example:636` | Network/firewall and directory service configuration |
 | Base DN | `DC=lab,DC=example` | `(Get-ADDomain).DistinguishedName` on AD or directory administrator |
 | Bind DN | `CN=AuditReader,CN=Users,DC=lab,DC=example` | Directory administrator |
 | Account authorization | read-only audit account approved for scope | Engagement owner |
@@ -92,7 +93,7 @@ Do not reuse personal, administrator, or scenario credentials. Do not publish re
 Use a prompt rather than embedding the password in a command:
 
 ```bash
-export ACLGUARD_LDAP_URI="ldap://ad.lab.example:389"
+export ACLGUARD_LDAP_URI="ldaps://ad.lab.example:636"
 export ACLGUARD_BIND_DN="CN=AuditReader,CN=Users,DC=lab,DC=example"
 export ACLGUARD_BASE_DN="DC=lab,DC=example"
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
@@ -106,7 +107,7 @@ When finished, remove the password from the environment:
 unset ACLGUARD_BIND_PW
 ```
 
-The C baseline has no config-file loader. `.env.example` is a template, not a safe place for real secrets.
+If the directory uses a private enterprise CA, also export `ACLGUARD_LDAP_TLS_CA_FILE` with the PEM path before running. The C baseline has no config-file loader. `.env.example` is a template, not a safe place for real secrets.
 
 ## 5. Run the live smoke test
 
@@ -175,7 +176,7 @@ unset ACLGUARD_BIND_PW
 | Symptom | Meaning | Operator action |
 | --- | --- | --- |
 | `LDAP configuration missing` | One or more of the four required connection variables is empty or unset. | Re-check that the four variables are exported without printing the password value; export missing variables. |
-| `warning: ACLGUARD_LDAP_URI is ldap://` | The current baseline can send the simple-bind password without transport encryption. | Stop outside an isolated lab/protected tunnel; use a protected path or wait for the transport-hardening work in the roadmap. |
+| `LDAP StartTLS failed` or `LDAP negotiated TLS is below TLS 1.2 or unavailable` | The directory could not establish a verified TLS session meeting the required minimum before bind. | Prefer LDAPS, fix the server certificate and trust chain, export the private CA in `ACLGUARD_LDAP_TLS_CA_FILE` when needed, or enable StartTLS; do not bypass verification or retry with plaintext. |
 | `LDAP bind failed` | Bind DN, password, server policy, network path, or LDAP signing requirements prevented authentication. | Verify credentials and DN independently; check server LDAP policy; do not retry repeatedly against production. |
 | `Directory results are incomplete` or exit `1` after size/time/administrative limit | The server did not return the complete search. The CLI correctly refuses a partial audit. | Narrow the base DN, increase server/client limits where authorized, or fix directory performance; do not use partial output. |
 | `LDAP ranged memberOf ...` error | A large group-membership attribute could not be retrieved completely or continuously. | Treat the scan as incomplete; investigate server response and permissions. |
@@ -184,7 +185,7 @@ unset ACLGUARD_BIND_PW
 | `Attack '<name>' not found` | No correlation exists for that attack in fixture/live evidence. | Use `kerberoasting` or `privilege_escalation` for mock fixtures; use `--json` alerts/incidents to inspect live evidence. |
 | `No incidents available for analysis` | The live scan produced neither Kerberoasting nor privileged-membership incidents. | Inspect alerts first; absence of incidents is not proof of a clean directory. |
 | `Unknown command: out.json` or another filename | A filename followed a legacy export flag and was parsed as a subcommand. | Run bare `--export-json`/`--export-csv`, then move the default files. |
-| Legacy export says `fopen failed` | The process could not create the output file in the current directory. | Choose a writable directory and private permissions; remember that the current export functions do not return a distinct export-failure exit status. |
+| Legacy export says `export open failed` or `export write failed` | The output could not be safely opened, truncated, written, or closed; a symlink or unwritable path is a common cause. | Choose a writable regular-file location and remove conflicting symlinks. The CLI exits non-zero; do not treat the export as complete. |
 
 ## Evidence checklist for review handoff
 

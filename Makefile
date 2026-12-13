@@ -29,8 +29,11 @@ tests/term_escape_test: tests/term_escape_test.c src/term_escape.o
 tests/group_match_test: tests/group_match_test.c src/ldap.c src/error_handler.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ tests/group_match_test.c src/error_handler.o $(LDFLAGS)
 
+tests/ldap_transport_test: tests/ldap_transport_test.c src/ldap.c src/error_handler.o
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ tests/ldap_transport_test.c src/error_handler.o $(LDFLAGS)
+
 clean:
-	rm -f aclguard test tests/csv_export_test tests/group_match_test tests/term_escape_test tests/test_memberof tests/test_memberof.o tests/ldap_insights_regression $(OBJS) $(DEPS)
+	rm -f aclguard test tests/csv_export_test tests/group_match_test tests/ldap_transport_test tests/term_escape_test tests/test_memberof tests/test_memberof.o tests/ldap_insights_regression $(OBJS) $(DEPS)
 
 tests/test_memberof: tests/test_memberof.o src/ldap.o src/error_handler.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $^ $(LDFLAGS)
@@ -38,12 +41,13 @@ tests/test_memberof: tests/test_memberof.o src/ldap.o src/error_handler.o
 tests/ldap_insights_regression: tests/ldap_insights_regression.c src/ldap_insights.o src/ldap.o src/error_handler.o src/term_escape.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
-test: aclguard tests/csv_export_test tests/term_escape_test tests/test_memberof tests/ldap_insights_regression tests/group_match_test
+test: aclguard tests/csv_export_test tests/term_escape_test tests/test_memberof tests/ldap_insights_regression tests/group_match_test tests/ldap_transport_test
 	./tests/csv_export_test
 	./tests/ldap_insights_regression
 	tests/term_escape_test
 	./tests/test_memberof
 	tests/group_match_test
+	tests/ldap_transport_test
 	tests/smoke_test.sh
 	tests/ldap_smoke_test.sh
 

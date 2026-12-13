@@ -21,7 +21,7 @@ flowchart LR
     Env --> CLI
     CLI -->|--mock path| MockFixtures
     MockFixtures --> Stdout
-    CLI -->|live path<br/>LDAPv3 simple bind + paged search| AD
+    CLI -->|live path<br/>TLS-protected LDAPv3 simple bind + paged search| AD
     AD -->|user entries, memberOf,<br/>primaryGroupID, SPN, objectClass| CLI
     CLI --> Stdout
     CLI --> Files
@@ -31,7 +31,7 @@ Important boundary facts:
 
 - Mock mode never crosses the directory trust boundary.
 - Live mode reads directory data and writes sensitive evidence locally.
-- On the current `main` baseline a plain `ldap://` simple bind can expose credentials on the wire; read [SECURITY.md](../SECURITY.md) before live use.
+- Live simple bind is protected by LDAPS or mandatory StartTLS, with certificate/hostname verification and a TLS 1.2 minimum before credentials are sent; read [SECURITY.md](../SECURITY.md) before live use.
 - Text output is presentation-protected; JSON preserves exact values. See [ADR 0007](adr/0007-protect-terminal-and-spreadsheet-consumers.md).
 
 ## Current collection and fail-closed gates
@@ -39,7 +39,10 @@ Important boundary facts:
 ```mermaid
 flowchart TD
     Start[Live subcommand] --> Config[Load ACLGUARD_* config]
-    Config --> Bind[LDAPv3 simple bind<br/>referral chasing disabled]
+    Config --> Connect[Connect LDAPS endpoint<br/>or upgrade LDAP with StartTLS]
+    Connect --> TLSCheck{Certificate valid and<br/>TLS version at least 1.2?}
+    TLSCheck -- no --> Fail[Exit 1<br/>no credentials sent]
+    TLSCheck -- yes --> Bind[LDAPv3 simple bind<br/>referral chasing disabled]
     Bind --> Page[Paged subtree search<br/>objectClass=person, requested page size 500]
     Page --> PageCheck{Complete page/result?}
     PageCheck -- no --> Fail[Exit 1<br/>no partial audit]

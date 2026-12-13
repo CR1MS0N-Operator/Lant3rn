@@ -37,16 +37,17 @@ For the scripted demonstration, use `./scripts/demo_mock.sh`; it displays the ex
 
 ## Connect to a directory
 
-Use only systems you own or are authorized to assess, with a dedicated read-only account. The C baseline uses plain `ldap://`, exposing bind credentials on the network; keep it within a trusted lab or protected tunnel. LDAPS/GSSAPI is planned, not provided by these instructions. Read the [credential and data boundaries](../SECURITY.md) first.
+Use only systems you own or are authorized to assess, with a dedicated read-only account. Live LDAP connections are transport-encrypted: prefer `ldaps://`; an `ldap://` URI is upgraded with mandatory StartTLS before binding and fails closed when TLS cannot be established. Certificate and hostname verification are mandatory and TLS 1.2 is the minimum protocol version. GSSAPI is planned, not provided by these instructions. Read the [credential, transport, and data boundaries](../SECURITY.md) first.
 
 All connection settings come from the environment; there is no config-file loader in the C baseline.
 
 | Variable | Purpose |
 | --- | --- |
-| `ACLGUARD_LDAP_URI` | LDAP URI, for example `ldap://ad.lab.example:389` |
+| `ACLGUARD_LDAP_URI` | LDAP URI, for example `ldaps://ad.lab.example:636` |
 | `ACLGUARD_BIND_DN` | Distinguished name of a read-only bind account |
 | `ACLGUARD_BIND_PW` | Bind password |
 | `ACLGUARD_BASE_DN` | Base DN for directory searches |
+| `ACLGUARD_LDAP_TLS_CA_FILE` | Optional PEM file for a private enterprise CA used to verify the directory certificate |
 
 Optional live-output controls are separate from the connection settings:
 
@@ -63,7 +64,7 @@ When none of the metric calibration variables is set, `metrics --accuracy` repor
 Use [.env.example](../.env.example) as a reference, never a place for real credentials. Example setup in Bash, with a password prompt instead of a literal in shell history:
 
 ```bash
-export ACLGUARD_LDAP_URI="ldap://ad.lab.example:389"
+export ACLGUARD_LDAP_URI="ldaps://ad.lab.example:636"
 export ACLGUARD_BIND_DN="CN=AuditReader,CN=Users,DC=lab,DC=example"
 export ACLGUARD_BASE_DN="DC=lab,DC=example"
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
@@ -74,7 +75,7 @@ export ACLGUARD_BIND_PW
 unset ACLGUARD_BIND_PW
 ```
 
-Omit `--mock` to query LDAP. Treat live output as sensitive directory intelligence; redact usernames, DNs, and domain names before publication.
+Omit `--mock` to query LDAP. Use a host name that matches the directory certificate; IP-address connections normally fail hostname verification unless the certificate has a matching IP SAN. When the directory uses a private enterprise CA, export that CA in PEM form and set `ACLGUARD_LDAP_TLS_CA_FILE` before running. Treat live output as sensitive directory intelligence; redact usernames, DNs, and domain names before publication.
 
 Live runs page through `(objectClass=person)` under the base DN with the LDAPv3 paged results control, requesting 500 entries per page (the server may return fewer). If the server rejects the search or stops it early (size limit, time limit, administrative limit), the CLI prints an error and exits `1` instead of reporting a partial audit. When Active Directory ranges a large `memberOf` attribute, ACLGuard follows the remaining ranges; failure to complete that retrieval also exits `1`. Search references to other naming contexts are not followed; the CLI prints a warning with their count.
 
@@ -111,17 +112,14 @@ Subcommand JSON is an object with `summary` and `data` fields; the fields inside
 ./aclguard --mock alerts --recent --json > alerts.json
 ```
 
-Legacy exports remain available but are deprecated. They query live LDAP and write per-user records, not the subcommand envelope. Keep the three non-secret connection variables from the directory setup above, then prompt for the password again (the earlier example unsets it). In the current C CLI, the legacy flags work only without filename arguments: a filename is incorrectly parsed as a subcommand and rejected as an unknown command. Run the bare flags under a private umask, let the CLI write its default filenames, then move those files if names or locations matter. Moving a file does not tighten permissions it already has:
+Legacy exports remain available but are deprecated. They query live LDAP and write per-user records, not the subcommand envelope. Keep the non-secret connection variables from the directory setup above, then prompt for the password again (the earlier example unsets it). In the current C CLI, the legacy flags work only without filename arguments: a filename is incorrectly parsed as a subcommand and rejected as an unknown command. Run the bare flags, let the CLI write its default filenames, then move those files if names or locations matter. The CLI writes exports owner-only and refuses output symlinks where the platform supports it:
 
 ```bash
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
 echo
 export ACLGUARD_BIND_PW
 export_dir="$(mktemp -d)"
-(
-  umask 077
-  ./aclguard --export-json --export-csv
-)
+./aclguard --export-json --export-csv
 mv aclguard_users.json "$export_dir/users.json"
 mv aclguard_users.csv "$export_dir/users.csv"
 unset ACLGUARD_BIND_PW
@@ -172,6 +170,6 @@ These are the tool's existing mappings, not confirmation of exploitability. Dire
 make test
 ```
 
-This runs the CSV export, terminal-escape, `memberOf`, group-match, and LDAP-insights regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
+This runs the CSV export, terminal-escape, `memberOf`, group-match, LDAP-transport, and LDAP-insights regression tests, the offline smoke test, and the live LDAP smoke test. The latter skips unless all four `ACLGUARD_*` connection variables are set. The offline test rebuilds the CLI and runs the alert simulation, which can modify mock fixtures. A passing offline run is not evidence of a successful LDAP connection.
 
 For development conventions, see [CONTRIBUTING.md](../CONTRIBUTING.md). For future graph and integration work, see [ARCHITECTURE.md](../ARCHITECTURE.md), [ROADMAP.md](../ROADMAP.md), and [integration targets](INTEGRATIONS.md). For the decisions behind current boundaries, see the [ADR index](adr/README.md).

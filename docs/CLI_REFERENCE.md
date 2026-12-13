@@ -203,7 +203,8 @@ Connection variables:
 
 | Variable | Required for live mode | Purpose |
 | --- | --- | --- |
-| `ACLGUARD_LDAP_URI` | Yes | LDAP server URI. On the current `main` baseline plain `ldap://` is possible but exposes credentials on the network; see the security warning before use. |
+| `ACLGUARD_LDAP_URI` | Yes | LDAP server URI. Prefer `ldaps://`; an `ldap://` URI is upgraded with mandatory StartTLS before binding. Certificate and hostname verification and TLS 1.2 are required. Comma- or whitespace-separated failover endpoints must use the same transport. |
+| `ACLGUARD_LDAP_TLS_CA_FILE` | No | Optional PEM file for a private enterprise CA used to verify the directory certificate. |
 | `ACLGUARD_BIND_DN` | Yes | Read-only bind account DN. |
 | `ACLGUARD_BIND_PW` | Yes | Bind password. Use a secret prompt; never put it on the command line. |
 | `ACLGUARD_BASE_DN` | Yes | Search base DN. |

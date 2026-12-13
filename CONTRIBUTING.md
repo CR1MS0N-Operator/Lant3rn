@@ -47,6 +47,7 @@ The checked-in workflows run on pull requests and pushes to `main`:
 | --- | --- |
 | [Lint Commits](.github/workflows/commitlint.yml) | Shared Conventional Commits check |
 | [CI](.github/workflows/ci.yml) | C build, `make test`, and ASan/UBSan compilation |
+| [Security Scan](.github/workflows/security-scan.yml) | Deterministic estate `secscan` rules; see [docs/SECURITY_SCANNING.md](docs/SECURITY_SCANNING.md) |
 
 The live LDAP test skips without connection settings. The sanitizer step compiles an instrumented binary; it does not run that binary. The checked-in CI currently does not invoke the Go toolchain or validate the standalone demo recorder; that docs-verification gap is tracked in the roadmap. Run the build and smoke tests locally before submitting changes; Python 3 is required for the smoke test's synthetic alert simulation.
 
