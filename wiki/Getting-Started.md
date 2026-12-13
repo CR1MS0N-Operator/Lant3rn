@@ -7,26 +7,26 @@ This page is the wiki quick-start for the current **C v2.0.0 "Purple"** baseline
 - Linux, or Windows through WSL
 - GCC and Make
 - OpenLDAP and JSON-C development headers
-- Python 3 for the test suite
+- Go for the test suite
 
 ### Arch Linux
 
 ```bash
-sudo pacman -S base-devel libldap json-c python
+sudo pacman -S base-devel libldap json-c go
 ```
 
 ### Ubuntu/Debian
 
 ```bash
 sudo apt update
-sudo apt install build-essential libldap2-dev libjson-c-dev python3
+sudo apt install build-essential libldap2-dev libjson-c-dev golang-go
 ```
 
 ### CentOS/RHEL
 
 ```bash
 sudo yum groupinstall "Development Tools"
-sudo yum install openldap-devel json-c-devel python3
+sudo yum install openldap-devel json-c-devel golang
 ```
 
 ## Build
@@ -54,7 +54,7 @@ Mock mode uses synthetic fixtures in `data/mock/` and requires no directory, cre
 ./aclguard --mock alerts --recent --json
 ```
 
-The scripted demo is `./scripts/demo_mock.sh`. The offline smoke test runs `scripts/simulate_kerberoasting.py`, which can update the mock fixtures; inspect fixture changes before committing them.
+The scripted demo is `./scripts/demo_mock.sh`. The offline smoke test runs `scripts/simulate_kerberoasting.go`, which can update the mock fixtures; inspect fixture changes before committing them.
 
 ## Configure a live lab connection
 

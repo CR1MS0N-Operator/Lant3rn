@@ -51,7 +51,7 @@ go test ./...
 src/            C sources (main, ldap, ldap_insights, config, export, error_handler, mock)
 include/        C headers (types, config, ldap, export, insights, mock)
 tests/          C regression tests, shell smoke tests, test runner
-scripts/        demo_mock.sh, simulate_kerberoasting.py
+scripts/        demo_mock.sh, simulate_kerberoasting.go
 data/mock/      synthetic LDAP fixtures for --mock
 wiki/           GitHub-wiki-style docs (legacy v1.0-era, partially stale)
 docs/           current documentation (usage, GOAD lab, integrations)

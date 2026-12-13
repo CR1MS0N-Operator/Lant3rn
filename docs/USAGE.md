@@ -6,10 +6,10 @@ This guide describes the **C v2.0.0 “Purple”** baseline. The Lantern Go CLI,
 
 ## Build
 
-Build requirements: GCC, Make, OpenLDAP (`libldap`/`liblber`), and JSON-C development headers. Python 3 is also required for `make test`. For Ubuntu/Debian:
+Build requirements: GCC, Make, OpenLDAP (`libldap`/`liblber`), and JSON-C development headers. Go is also required for `make test`. For Ubuntu/Debian:
 
 ```bash
-sudo apt install build-essential libldap2-dev libjson-c-dev python3
+sudo apt install build-essential libldap2-dev libjson-c-dev golang-go
 make clean && make
 ```
 
@@ -33,7 +33,7 @@ Mock mode reads bundled synthetic JSON fixtures from `data/mock/`. It demonstrat
 
 The status response has a `summary` string and a `data` object. Alert counts, fixture version, and timestamps reflect the fixture contents, not measurements of a live environment. See the [status fixture](../data/mock/status.json) for a complete example.
 
-For the scripted demonstration, use `./scripts/demo_mock.sh`; it displays the existing fixtures without changing them. The offline smoke test (`make test`) runs `scripts/simulate_kerberoasting.py`, which adds a synthetic alert and updates fixture status; inspect any resulting fixture changes before committing.
+For the scripted demonstration, use `./scripts/demo_mock.sh`; it displays the existing fixtures without changing them. The offline smoke test (`make test`) runs `scripts/simulate_kerberoasting.go`, which adds a synthetic alert and updates fixture status; inspect any resulting fixture changes before committing.
 
 ## Connect to a directory
 
