@@ -22,7 +22,6 @@ These items are not complete on `main` at the time this roadmap was written. Re-
 
 | Workstream | Why it matters | Evidence/gap | Exit condition |
 | --- | --- | --- | --- |
-| LDAP transport hardening | Current `main` only warns that plain `ldap://` simple bind exposes credentials. | Open review work includes TLS-required transport changes in PR [#30](https://github.com/CR1MS0N-Operator/Lant3rn/pull/30) and broader security hardening in PR [#31](https://github.com/CR1MS0N-Operator/Lant3rn/pull/31). | One transport approach is merged or superseded; README, usage, operator docs, threat/security docs, and tests reflect the merged behavior. |
 | Dependency/workflow hygiene | CI dependencies should remain pinned and reviewed. | Dependabot PR [#27](https://github.com/CR1MS0N-Operator/Lant3rn/pull/27) updates the checkout action. | Merge, supersede, or close with a documented decision. |
 
 ## Horizon 1 — near-term correctness and operator trust
@@ -33,11 +32,9 @@ These are small, high-value corrections on the current C baseline. They are prer
 | --- | --- | --- | --- |
 | Resolve legacy export filename mismatch | `print_usage()` advertises optional filenames, but `main.c` treats a filename as the first positional subcommand and rejects it. | Either implement filename parsing intentionally or remove filename grammar and compatibility surface explicitly. Add regression tests either way. | CLI help, implementation, tests, and docs agree; no hidden positional parsing surprise. |
 | Harden CLI argument validation | Unknown dash-prefixed flags are currently ignored when a valid subcommand exists, and extra positional tokens are not consistently rejected. | Define exact parser behavior, reject unknown flags/tokens with usage errors, keep global flag placement compatibility only if intentional. | Typos fail visibly; parser tests cover valid and invalid forms. |
-| Propagate export failures | `export_to_csv`/`export_to_json` return `void`; legacy flow can finish success-shaped even when file creation fails. | Return errors and exit nonzero when requested exports cannot be written. | Regression test proves unwritable output paths fail nonzero. |
 | Define `isPrivileged` semantics | The struct comment says “Any privileged group membership,” but the implementation sets the rollup only for admin, password-reset, and ACL-modification evidence; service, delegation, and secret signals do not affect it or the corresponding alert. | Decide whether the rollup means alert-worthy built-in/operator groups or all classified privilege signals; update code, tests, and docs together. | `isPrivileged` meaning is explicit, regression-tested, and no longer contradicts operator documentation. |
 | Clarify and version subcommand JSON | Subcommand JSON is preferred but has no schema version or stability statement; live bytes vary by design. | Document current schema fields per command; add a schema/version decision before downstream automation depends on it. | JSON schema decision ADR plus tests for required keys and types. |
 | Live lab validation evidence | `tests/ldap_smoke_test.sh` skips in normal CI because credentials are absent. | Keep secrets out of CI, but define a repeatable authorized lab validation checklist and record redacted evidence for major LDAP changes. | LDAP-affecting PRs include live-lab evidence or an explicit not-run reason. |
-| Transport decision follow-through | Depending on the Horizon 0 merge, docs may still describe pre-TLS behavior. | Reconcile all operator/security/lab docs and examples with the merged transport behavior. | No document recommends unprotected production use; exceptions are explicit and scoped. |
 
 ## Horizon 2 — pre-rewrite foundations
 
