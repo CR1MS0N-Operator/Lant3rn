@@ -138,23 +138,12 @@ static int handle_legacy(int argc, char *argv[]) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--export-csv") == 0) {
             export_csv = 1;
-            if (i + 1 < argc && argv[i + 1][0] != '-') {
-                csv_filename = argv[++i];
-            }
         } else if (strcmp(argv[i], "--export-json") == 0) {
             export_json = 1;
-            if (i + 1 < argc && argv[i + 1][0] != '-') {
-                json_filename = argv[++i];
-            }
-        } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            print_usage(argv[0]);
-            return 0;
         }
     }
 
-    if (export_csv || export_json) {
-        fprintf(stderr, "[WARN] Legacy export flags are deprecated and will be removed in a future release.\n");
-    }
+    fprintf(stderr, "[WARN] Legacy export flags are deprecated and will be removed in a future release.\n");
 
     int user_count = 0;
     ADUser *users = NULL;
