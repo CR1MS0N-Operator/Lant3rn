@@ -133,8 +133,6 @@ static int handle_legacy(int argc, char *argv[]) {
 
     int export_csv = 0;
     int export_json = 0;
-    char *csv_filename = "aclguard_users.csv";
-    char *json_filename = "aclguard_users.json";
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--export-csv") == 0) {
@@ -207,11 +205,11 @@ static int handle_legacy(int argc, char *argv[]) {
     printf("═══════════════════════════════════════════════════════════════════════════════════\n");
 
     if (export_csv) {
-        export_to_csv(csv_filename, users, user_count);
+        export_to_csv("aclguard_users.csv", users, user_count);
     }
 
     if (export_json) {
-        export_to_json(json_filename, users, user_count);
+        export_to_json("aclguard_users.json", users, user_count);
     }
     ADUser_list_free(users, user_count);
     return 0;
