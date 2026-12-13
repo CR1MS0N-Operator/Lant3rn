@@ -4,6 +4,12 @@ All notable changes to Lantern (ACLGuard). Format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Documentation
+
+- Added an in-repo documentation wiki index, detailed CLI reference, operator runbook, architecture decision records, visual diagrams, scoped roadmap, and a reproducible mock-mode terminal recording embedded in the README
+- Documented exact group/SID/keyword evidence, current `isPrivileged` alert semantics, CLI parser compatibility notes, and legacy export constraints
+- Corrected integration documentation for the active `azrael-security` publishing target, current C4 provider scope, NightForge `harnessd` positioning, and V3IL mesh-addressing OPSEC
+
 ### Fixed
 
 - LDAP user search now uses the paged results control (RFC 2696) and binds as LDAPv3; size-limit, time-limit and other incomplete searches exit non-zero instead of falling back to a base-scope search that reported an empty, clean audit
