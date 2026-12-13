@@ -7,16 +7,16 @@ How Lantern (ACLGuard) fits into the surrounding CR1MS0N Security / Azrael Secur
 ```mermaid
 flowchart LR
     L[Lantern audit] --> JSON[JSON findings]
-    JSON --> NF[NightForge TETHER harness\nharnessd :9191]
+    JSON --> NF[NightForge harnessd\nloopback API]
     JSON --> C4[C4 C2 CLI]
-    JSON --> SR[security-research\nwriteups]
+    JSON --> AZ[Azrael Security\nresearch writeups]
     L -. runs on .-> V[V3IL lab nodes]
     V --> DC[Lab domain controllers]
 ```
 
-## NightForge harness (`harnessd`)
+## NightForge workstation and `harnessd`
 
-**What it is.** NightForge is the Omarchy-based Arch Linux operator workstation, with version-controlled desktop configuration, rootless Podman toolchains, and the TETHER harness control plane. Its `harnessd` Go service (`nightforge` repo, `cmd/harnessd/`) listens on `127.0.0.1:9191` by default and exposes health, service, pipeline, notification, routing, and usage evidence; harness scripts cover failure mining, proposals, gates, and snapshots.
+**What it is.** NightForge is the operator workstation, with version-controlled desktop configuration and rootless Podman toolchains. One supporting in-repo component is the `harnessd` Go service (`nightforge` repo, `cmd/harnessd/`), a loopback API that exposes health, service, pipeline, notification, and usage evidence; harness scripts cover failure mining, proposals, gates, and snapshots. Lantern integration would consume that supporting harness interface; it is not bundled with NightForge today.
 
 **Integration contract (planned).**
 
@@ -33,7 +33,7 @@ cron: aclguard alerts --recent --json > data/audit/YYYY-MM-DD.json
 
 ## C4 — C2 Control Center
 
-**What it is.** A Go CLI (`c4`, `github.com/CR1MS0N-Operator/c4`) for managing C2 infrastructure through Docker Compose and the Mythic GraphQL API. Current scope is Mythic plus generic exec providers; there is no dedicated Sliver provider, and Mythic destruction is not implemented. Use the Go toolchain required by that repository's `go.mod`.
+**What it is.** A Go CLI (`c4`, `github.com/CR1MS0N-Operator/c4`) for operating C2 infrastructure: native Mythic lifecycle and GraphQL API operations, native AdaptixC2 Compose lifecycle operations, native Sliver daemon lifecycle operations, and operator-configured generic exec-provider wrappers for frameworks such as Havoc or custom tooling. Listener, callback, and payload operations remain Mythic-only; there is no dedicated Havoc provider. Use the Go toolchain required by that repository's `go.mod`.
 
 **Integration contract (planned).**
 
@@ -43,7 +43,7 @@ cron: aclguard alerts --recent --json > data/audit/YYYY-MM-DD.json
 
 ## V3IL — offensive security infrastructure
 
-**What it is.** CR1MS0N Security's production offensive-security homelab, in the [`V3IL`](https://github.com/CR1MS0N-Operator/V3IL) repository: a WireGuard hub-and-spoke mesh connecting Cerberus (edge sensor and services hub, `10.10.10.1`), NightForge (operator workstation and VM host, `10.10.10.3`), Tairn (NixOS attack node with Mythic C2, `10.10.10.4`), Hermes (disposable redirector, `10.10.10.5`), and the operator's iPhone. No node is directly reachable from WAN.
+**What it is.** CR1MS0N Security's production offensive-security homelab, in the [`V3IL`](https://github.com/CR1MS0N-Operator/V3IL) repository: a WireGuard hub-and-spoke mesh connecting Cerberus (edge sensor and services hub), NightForge (operator workstation and VM host), Tairn (attack node), Hermes (disposable redirector), and operator-controlled mobile access. Mesh addressing and ingress rules are operator-controlled and intentionally not repeated here; no node is directly reachable from WAN.
 
 **Integration contract (planned).**
 
@@ -51,21 +51,21 @@ cron: aclguard alerts --recent --json > data/audit/YYYY-MM-DD.json
 - **Scope**: scans target lab AD only, through the WireGuard mesh; results stay on the engaging node per the [SECURITY.md](../SECURITY.md) data boundary.
 - **Read-only posture**: a dedicated read-only bind account on the lab domain, never Domain Admin credentials.
 
-## security-research (Azrael Security)
+## Azrael Security
 
-**What it is.** The Azrael Security research repo (`security-research`) documents original offensive security research with a five-phase methodology (baseline establishment, boundary identification, deviation testing, impact mapping, documentation) and MITRE ATT&CK mapping.
+**What it is.** The active [`azrael-security`](https://github.com/CR1MS0N-Operator/azrael-security) repository and public site present offensive-security research, red team infrastructure, and vulnerability analysis. The older `security-research` repository is archived and is not a current publishing target.
 
 **Integration contract (planned).**
 
 - Lantern findings feed research writeups: MITRE-mapped permission findings (T1078.002, T1098, T1484, T1484.001, T1552, T1558.003) are reproducible evidence for detection engineering and AD abuse-path research.
 - The graph export (nodes + edges) supports path-analysis research: shortest abuse paths, nested group inheritance, privilege escalation chains.
-- Anonymization applies: any finding published to security-research must have DNs, usernames, and domain names replaced with placeholders (see [SECURITY.md](../SECURITY.md)).
+- Anonymization applies: any finding published through Azrael Security must have DNs, usernames, and domain names replaced with placeholders (see [SECURITY.md](../SECURITY.md)).
 
 ## Contract summary
 
 | Target | Repo | Interface | Status |
 |--------|------|-----------|--------|
-| NightForge harness | `nightforge` | Findings JSON → harness layers/JSONL | Planned |
+| NightForge `harnessd` | `nightforge` | Findings JSON → harness layers/JSONL | Planned |
 | C4 | `c4` | Findings JSON as recon handoff | Planned |
 | V3IL | `V3IL` | Runs on NightForge/Tairn vs lab AD | Planned |
-| security-research | `security-research` | MITRE-mapped findings, anonymized | Planned |
+| Azrael Security | `azrael-security` | MITRE-mapped findings, anonymized | Planned |
