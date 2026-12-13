@@ -10,7 +10,7 @@
 
 Query directory users over LDAP, flag high-risk group memberships, and review ATT&CK-mapped findings with a 0–100 risk score. Use the offline fixtures to explore the CLI without a directory or credentials.
 
-[Quick start](#quick-start) · [Usage guide](docs/USAGE.md) · [Architecture](ARCHITECTURE.md) · [Security](SECURITY.md)
+[Quick start](#quick-start) · [Docs wiki](docs/README.md) · [Usage guide](docs/USAGE.md) · [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
 
 ## What ships today
 
@@ -36,6 +36,10 @@ make clean && make
 ```
 
 No AD server, credentials, or network connection is needed for mock commands. Run them from the repository root so the CLI can find `data/mock/`.
+
+![Terminal recording of the offline mock-mode ACLGuard CLI demo](assets/demo/lant3rn-cli-demo.gif)
+
+The recording is generated from real mock-mode command output by [scripts/record_demo.go](scripts/record_demo.go); it uses no live LDAP server or credentials. See the [demo guide](docs/DEMO.md) for the exact scenario and regeneration steps.
 
 ```bash
 # Exercise the other offline views
@@ -67,9 +71,14 @@ Use a least-privilege, read-only bind account only in an authorized, trusted lab
 
 | Start here | What you will find |
 | --- | --- |
+| [Documentation wiki](docs/README.md) | Canonical documentation index and truth hierarchy |
 | [Usage guide](docs/USAGE.md) | Installation, CLI, configuration, exports, ATT&CK mappings |
+| [CLI reference](docs/CLI_REFERENCE.md) | Exact flags, output shapes, exit behavior, compatibility notes |
+| [Operator runbook](docs/OPERATOR.md) | Preflight, live scan procedure, evidence handling, troubleshooting |
 | [GOAD lab runbook](docs/GOAD_LAB.md) | Disposable Active Directory lab for live LDAP testing |
 | [Architecture](ARCHITECTURE.md) | Current C implementation and the separately marked Go target |
+| [Architecture decisions](docs/adr/README.md) | Grounded ADRs for baseline, pipeline, evidence, output, and demo decisions |
+| [Roadmap](ROADMAP.md) | Scoped work horizons grounded in real repository gaps |
 | [Contributing](CONTRIBUTING.md) | Development conventions and contribution workflow |
 | [Changelog](CHANGELOG.md) | Recorded release history |
 | [Security policy](SECURITY.md) | Credential handling, data boundaries, private disclosure |
@@ -91,7 +100,6 @@ Lantern focuses on **identity exposure**: turning directory observations into re
 | [NightForge](https://github.com/CR1MS0N-Operator/nightforge) | The operator workstation and validation environment |
 | [C4](https://github.com/CR1MS0N-Operator/c4) | Infrastructure lifecycle orchestration |
 | [V3IL](https://github.com/CR1MS0N-Operator/V3IL) | Offensive-security infrastructure and lab mesh |
-| [Security research](https://github.com/CR1MS0N-Operator/security-research) | Raw research and reproducible technical evidence |
 | [Azrael Security](https://azraelsecurity.vercel.app) | Public portfolio and research presentation |
 
 ---
