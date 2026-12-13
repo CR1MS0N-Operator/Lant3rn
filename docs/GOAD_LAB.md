@@ -58,12 +58,13 @@ Ordinary domain users can read `memberOf`, `primaryGroupID` and group `objectSid
 
 ## Run ACLGuard against the lab
 
-From an ACLGuard checkout on the client (install the build dependencies from the [usage guide](USAGE.md#build) first), for the `north` domain:
+Run these steps from an ACLGuard checkout on the client after installing the build dependencies from the [usage guide](USAGE.md#build). Configure the isolated lab network or the client hosts file so the `north` DC's DNS name resolves to its lab IP; certificate hostname verification makes the DNS name, not the bare IP, the correct connection identity. Export the lab enterprise CA in PEM form before connecting.
 
 ```bash
 cd /path/to/Lant3rn
 make clean && make
-export ACLGUARD_LDAP_URI="ldap://198.51.100.11:389"
+export ACLGUARD_LDAP_URI="ldaps://winterfell.north.sevenkingdoms.local:636"
+export ACLGUARD_LDAP_TLS_CA_FILE="$HOME/goad-lab-ca.pem"
 export ACLGUARD_BIND_DN="CN=lant3rn.reader,CN=Users,DC=north,DC=sevenkingdoms,DC=local"
 export ACLGUARD_BASE_DN="DC=north,DC=sevenkingdoms,DC=local"
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW; echo
@@ -71,17 +72,14 @@ export ACLGUARD_BIND_PW
 
 ./tests/ldap_smoke_test.sh
 
-# Private umask and directory for exports; one file per domain
+# Private directory for exports; one file per domain
 export_dir="$(mktemp -d)"
-(
-  umask 077
-  ./aclguard --export-json   # deprecated legacy export; writes ./aclguard_users.json
-)
+./aclguard --export-json   # deprecated legacy export; writes ./aclguard_users.json
 mv aclguard_users.json "$export_dir/north.json"
 unset ACLGUARD_BIND_PW
 ```
 
-The current C CLI rejects a filename after `--export-json` as an unknown command, so move the default output after each run. The subshell keeps `umask 077` local to the export command while ensuring the output is not world-readable before the move. Repeat with the root-domain DC and DNs for `sevenkingdoms.local`, moving that default output to `"$export_dir/sevenkingdoms.json"`. The C baseline uses plain `ldap://` simple binds; if a DC enforces LDAP signing, the bind fails with a strong-authentication error. Treat exports as sensitive even in a lab, and remove them when done with `rm -r "$export_dir"`.
+The current C CLI rejects a filename after `--export-json` as an unknown command, so move the default output after each run. The export is owner-only even under a permissive umask. Repeat with the root-domain DC and DNs for `sevenkingdoms.local`, moving that default output to `"$export_dir/sevenkingdoms.json"`. TLS certificate and hostname verification are mandatory: use the DC DNS name rather than its IP address, export the lab enterprise CA in PEM form, and set `ACLGUARD_LDAP_TLS_CA_FILE` to that file before running. If the lab DC has no TLS certificate, fix the lab certificate first; do not disable verification or fall back to plaintext LDAP. Treat exports as sensitive even in a lab, and remove them when done with `rm -r "$export_dir"`.
 
 ## Checks worth running
 
@@ -92,7 +90,7 @@ The look-alike, renamed-group and OU checks exercise per-DN CN and well-known SI
 | Built-in admin by SID | In `north`, rename Domain Admins: `Get-ADGroup "Domain Admins" \| Rename-ADObject -NewName "Lab Tier Zero"`, re-run, find `eddard.stark` (a Domain Admin in GOAD-Light) | `isAdmin` is 1 and `mitre_attack_id` is `T1078.002` although no group name matches |
 | Same-named look-alike | In `north`, create `OU=Lab Tests`, then `New-ADGroup -Name "Domain Admins" -SamAccountName "da-lookalike" -GroupScope Global -Path "OU=Lab Tests,DC=north,DC=sevenkingdoms,DC=local"`, add a test user, re-run | Test user's `isAdmin` is 0; the group lacks the domain's RID 512 SID |
 | OU names do not score | Create `OU=Service Accounts`, a group `Staff` inside it, add a test user | `hasServiceAcct` stays 0 for that user |
-| Paged search | With the `north` variables set and the password read again (the run above unsets it), rebuild with `make clean && make CFLAGS="-Wall -Wextra -pedantic -O2 -Isrc -Iinclude -I/usr/include -DACLGUARD_LDAP_PAGE_SIZE=5"`, then run `./aclguard --export-json` in a subshell with `umask 077` and move `aclguard_users.json` to `"$export_dir/north-page5.json"` (the smoke test would rebuild with defaults) | Same user count and flags as `north.json` |
+| Paged search | With the `north` variables set and the password read again (the run above unsets it), rebuild with `make clean && make CFLAGS="-Wall -Wextra -pedantic -O2 -Isrc -Iinclude -I/usr/include -DACLGUARD_LDAP_PAGE_SIZE=5"`, then run `./aclguard --export-json` and move `aclguard_users.json` to `"$export_dir/north-page5.json"` (the smoke test would rebuild with defaults) | Same user count and flags as `north.json` |
 | Ranged `memberOf` | Add one test user to more than 1,500 groups (AD's default `MaxValRange`) with a PowerShell loop | Export completes with every membership collected; a range gap or retrieval failure is a hard error, not partial output |
 
 Revert to the post-provisioning snapshot after the rename, look-alike, OU and ranged tests so later runs start from GOAD's baseline.

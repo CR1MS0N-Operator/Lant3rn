@@ -195,7 +195,7 @@ flowchart LR
 ### 2.4 CLI contract (target)
 
 ```
-lantern collect --uri ldap://dc01:389 --base-dn DC=corp,DC=local [--out graph.json]
+lantern collect --uri ldaps://dc01:636 --base-dn DC=corp,DC=local [--out graph.json]
 lantern graph --in graph.json query "MemberOf->Group(name=Domain Admins)"
 lantern audit [--risk-threshold 60] [--format json|csv|text]
 lantern serve --in graph.json            # local HTTP/JSON API for tooling
@@ -245,7 +245,7 @@ Terminal-native graph exploration (Bubble Tea):
 ### 2.7 Security posture of the target
 
 - **Read-only LDAP**: bind with a read-only account; no writes ever issued.
-- **LDAPS/GSSAPI by default**; plain `ldap://` requires explicit `--insecure` (or refused).
+- **Protected LDAP transport by default**; the current C baseline already uses LDAPS or mandatory StartTLS, and the Lantern target adds GSSAPI without an insecure plaintext bypass.
 - Credentials only via env var / config file with `0600` perms; never on the command line (visible in `ps`).
 - Engagement data boundary: findings and graph exports are treated as sensitive AD data — see [SECURITY.md](SECURITY.md).
 

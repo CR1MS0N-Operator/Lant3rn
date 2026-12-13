@@ -58,12 +58,12 @@ The scripted demo is `./scripts/demo_mock.sh`. The offline smoke test runs `scri
 
 ## Configure a live lab connection
 
-Use only a directory you own or are authorized to assess. Create a dedicated read-only bind account; do not use a Domain Admin account. The C baseline uses plain LDAP simple bind, so the password is exposed on the network unless the whole path is inside a trusted isolated lab or protected tunnel.
+Use only a directory you own or are authorized to assess. Create a dedicated read-only bind account; do not use a Domain Admin account. The C baseline protects simple bind with LDAPS or mandatory StartTLS and requires certificate and hostname verification.
 
 Configuration comes from environment variables. Do not write real passwords into a config file or shell history; prompt for the password instead:
 
 ```bash
-export ACLGUARD_LDAP_URI="ldap://ad.lab.example:389"
+export ACLGUARD_LDAP_URI="ldaps://ad.lab.example:636"
 export ACLGUARD_BIND_DN="CN=AuditReader,CN=Users,DC=lab,DC=example"
 export ACLGUARD_BASE_DN="DC=lab,DC=example"
 read -r -s -p "LDAP bind password: " ACLGUARD_BIND_PW
@@ -96,14 +96,11 @@ What live collection means:
 
 ## Legacy exports
 
-`--export-json` and `--export-csv` are deprecated, but still query live LDAP and write per-user records. In the current C CLI they only work without filename arguments; a filename is parsed as an unknown command. Use the bare flags under a private umask and move the default outputs afterward; moving a file does not tighten permissions it already has:
+`--export-json` and `--export-csv` are deprecated, but still query live LDAP and write per-user records. In the current C CLI they only work without filename arguments; a filename is parsed as an unknown command. Use the bare flags and move the default outputs afterward; the exports are owner-only even under a permissive umask:
 
 ```bash
 export_dir="$(mktemp -d)"
-(
-  umask 077
-  ./aclguard --export-json --export-csv
-)
+./aclguard --export-json --export-csv
 mv aclguard_users.json "$export_dir/users.json"
 mv aclguard_users.csv "$export_dir/users.csv"
 ```
