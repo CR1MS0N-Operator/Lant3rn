@@ -11,33 +11,33 @@ make clean && make
 
 echo "[*] Running mock status..."
 OUT="$(./aclguard --mock status --json)"
-echo "$OUT" | grep -q "\"summary\""
-echo "$OUT" | grep -q "\"data\""
+grep -q '"summary"' <<<"$OUT"
+grep -q '"data"' <<<"$OUT"
 
 echo "[*] Running mock alerts..."
 OUT="$(./aclguard --mock alerts --recent --json)"
-echo "$OUT" | grep -q "\"summary\""
-echo "$OUT" | grep -q "\"recent\""
+grep -q '"summary"' <<<"$OUT"
+grep -q '"recent"' <<<"$OUT"
 
 echo "[*] Running mock correlate..."
 OUT="$(./aclguard --mock correlate --attack kerberoasting --json)"
-echo "$OUT" | grep -q "\"summary\""
-echo "$OUT" | grep -q "\"incident_id\""
+grep -q '"summary"' <<<"$OUT"
+grep -q '"incident_id"' <<<"$OUT"
 
 echo "[*] Running mock analyze..."
 OUT="$(./aclguard --mock analyze --incident latest --json)"
-echo "$OUT" | grep -q "\"summary\""
-echo "$OUT" | grep -q "\"title\""
+grep -q '"summary"' <<<"$OUT"
+grep -q '"title"' <<<"$OUT"
 
 echo "[*] Running mock metrics..."
 OUT="$(./aclguard --mock metrics --throughput --json)"
-echo "$OUT" | grep -q "\"summary\""
-echo "$OUT" | grep -q "\"metric\""
+grep -q '"summary"' <<<"$OUT"
+grep -q '"metric"' <<<"$OUT"
 
 echo "[*] Running simulation script..."
 python3 scripts/simulate_kerberoasting.py >/dev/null
 OUT="$(./aclguard --mock alerts --recent --json)"
-echo "$OUT" | grep -q "AL-1004"
+grep -q "AL-1004" <<<"$OUT"
 
 # exit success (so test doesn't fail your CI by default)
 exit 0

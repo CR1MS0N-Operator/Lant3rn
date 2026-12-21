@@ -10,20 +10,25 @@ echo "[*] Building..."
 make clean && make
 
 echo "[*] Running LDAP status..."
-./aclguard status --json | grep -q '"summary"'
+OUT="$(./aclguard status --json)"
+grep -q '"summary"' <<<"$OUT"
 
 echo "[*] Running LDAP alerts..."
-./aclguard alerts --recent --json | grep -q '"summary"'
+OUT="$(./aclguard alerts --recent --json)"
+grep -q '"summary"' <<<"$OUT"
 OUT="$(./aclguard alerts --recent)"
 grep -q '^Recent Alerts$' <<<"$OUT"
 
 echo "[*] Running LDAP correlate..."
-./aclguard correlate --attack kerberoasting --json | grep -q '"summary"'
+OUT="$(./aclguard correlate --attack kerberoasting --json)"
+grep -q '"summary"' <<<"$OUT"
 
 echo "[*] Running LDAP analyze..."
-./aclguard analyze --incident latest --json | grep -q '"summary"'
+OUT="$(./aclguard analyze --incident latest --json)"
+grep -q '"summary"' <<<"$OUT"
 
 echo "[*] Running LDAP metrics..."
-./aclguard metrics --throughput --json | grep -q '"summary"'
+OUT="$(./aclguard metrics --throughput --json)"
+grep -q '"summary"' <<<"$OUT"
 
 exit 0
