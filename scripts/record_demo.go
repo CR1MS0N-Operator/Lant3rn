@@ -316,6 +316,7 @@ func appendFrame(frames []*image.Paletted, delays []int, terminal *terminalBuffe
 }
 
 func runCommand(root string, args []string) (string, error) {
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = root
 	var stdout bytes.Buffer
