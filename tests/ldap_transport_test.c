@@ -70,6 +70,11 @@ int main(void) {
     if (ld) {
         CHECK(configure_tls(ld, &config) == 0,
               "TLS verification and minimum version options are supported");
+        int policy = 0;
+        CHECK(ldap_get_option(ld, LDAP_OPT_X_TLS_REQUIRE_CERT, &policy) == LDAP_OPT_SUCCESS &&
+              policy == LDAP_OPT_X_TLS_DEMAND, "a trusted server certificate is required");
+        CHECK(ldap_get_option(ld, LDAP_OPT_X_TLS_REQUIRE_SAN, &policy) == LDAP_OPT_SUCCESS &&
+              policy == LDAP_OPT_X_TLS_DEMAND, "a matching subject alternative name is required");
         ldap_unbind_ext_s(ld, NULL, NULL);
     }
 

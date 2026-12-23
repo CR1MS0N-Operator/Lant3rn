@@ -1091,14 +1091,15 @@ static int verify_negotiated_tls_version(LDAP *ld) {
 }
 
 static int configure_tls(LDAP *ld, const Config *config) {
-    int require_cert = LDAP_OPT_X_TLS_HARD;
+    int require_cert = LDAP_OPT_X_TLS_DEMAND;
     int rc = ldap_set_option(ld, LDAP_OPT_X_TLS_REQUIRE_CERT, &require_cert);
     if (rc != LDAP_OPT_SUCCESS) {
         log_error("LDAP TLS certificate verification setup failed: %s", ldap_err2string(rc));
         return -1;
     }
 
-    int require_san = LDAP_OPT_X_TLS_TRY;
+    // Never fall back to a Common Name when the certificate has no SAN.
+    int require_san = LDAP_OPT_X_TLS_DEMAND;
     rc = ldap_set_option(ld, LDAP_OPT_X_TLS_REQUIRE_SAN, &require_san);
     if (rc != LDAP_OPT_SUCCESS) {
         log_error("LDAP TLS hostname verification setup failed: %s", ldap_err2string(rc));

@@ -33,7 +33,7 @@ The tool surfaces misconfigurations; it does not weaponize them. Use it only on 
 - Never commit credentials or real configs. `.gitignore` excludes `.env`, `config.cfg`, the specific legacy files `config.env`, `config_local.env`, `config_ubuntu.env` and `config_ad.env`, and `*.csv`/`*.json` outputs; it does not exclude every `config_*.env` name. Do not rely on ignore rules as the control that keeps secrets out of git. Use `.env.example` as the template only.
 - Prefer `ldaps://` on port 636. An `ldap://` URI is accepted only because the C baseline upgrades the connection with **mandatory StartTLS before binding**; if TLS cannot be established, the audit fails rather than sending the password. `ldapi://` is local IPC, not network transport.
 - TLS certificate and hostname verification are mandatory, with TLS 1.2 as the minimum protocol version. ACLGuard has no insecure skip-verification option. For a private enterprise CA, set `ACLGUARD_LDAP_TLS_CA_FILE` to a PEM file containing that CA, or configure the CA in the system/OpenLDAP trust store.
-- Use a host name that matches the directory certificate. Connecting by IP address normally fails certificate hostname verification unless the certificate has a matching IP SAN.
+- Require a matching DNS or IP subject alternative name (SAN) on the directory certificate. ACLGuard rejects Common Name-only certificates before binding.
 
 ## Engagement data boundary
 
