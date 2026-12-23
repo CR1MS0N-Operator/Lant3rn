@@ -43,7 +43,7 @@ cron: aclguard alerts --recent --json > data/audit/YYYY-MM-DD.json
 
 ## V3IL — offensive security infrastructure
 
-**What it is.** CR1MS0N Security's production offensive-security homelab, in the [`V3IL`](https://github.com/CR1MS0N-Operator/V3IL) repository: a WireGuard hub-and-spoke mesh connecting Cerberus (edge sensor and services hub), NightForge (operator workstation and VM host), Tairn (attack node), Hermes (disposable redirector), and operator-controlled mobile access. Mesh addressing and ingress rules are operator-controlled and intentionally not repeated here; no node is directly reachable from WAN.
+**What it is.** CR1MS0N Security's production offensive-security homelab, in the [`V3IL`](https://github.com/CR1MS0N-Operator/V3IL) repository (private): a WireGuard hub-and-spoke mesh connecting Cerberus (edge sensor and services hub), NightForge (operator workstation and VM host), Tairn (attack node), Hermes (disposable redirector), and operator-controlled mobile access. Mesh addressing and ingress rules are operator-controlled and intentionally not repeated here; no node is directly reachable from WAN.
 
 **Integration contract (planned).**
 
@@ -53,7 +53,7 @@ cron: aclguard alerts --recent --json > data/audit/YYYY-MM-DD.json
 
 ## Azrael Security
 
-**What it is.** The active [`azrael-security`](https://github.com/CR1MS0N-Operator/azrael-security) repository and public site present offensive-security research, red team infrastructure, and vulnerability analysis. The older `security-research` repository is archived and is not a current publishing target.
+**What it is.** The [public site](https://azraelsecurity.vercel.app) and its private `azrael-security` repository present offensive-security research, red team infrastructure, and vulnerability analysis. The older `security-research` repository is archived and is not a current publishing target.
 
 **Integration contract (planned).**
 

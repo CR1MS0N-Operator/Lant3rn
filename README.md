@@ -4,7 +4,7 @@
   <img src="assets/banner-light.svg" alt="Lantern — Illuminate identity exposure." width="1200">
 </picture>
 
-# Lantern (ACLGuard)
+# Lant3rn (ACLGuard C v2.0.0 "Purple")
 
 **Active Directory permission auditing. Read-only, terminal-first, inspectable.**
 
@@ -101,7 +101,7 @@ Lantern focuses on **identity exposure**: turning directory observations into re
 | --- | --- |
 | [NightForge](https://github.com/CR1MS0N-Operator/nightforge) | The operator workstation and validation environment |
 | [C4](https://github.com/CR1MS0N-Operator/c4) | Infrastructure lifecycle orchestration |
-| [V3IL](https://github.com/CR1MS0N-Operator/V3IL) | Offensive-security infrastructure and lab mesh |
+| [V3IL](https://github.com/CR1MS0N-Operator/V3IL) *(private)* | Offensive-security infrastructure and lab mesh |
 | [Azrael Security](https://azraelsecurity.vercel.app) | Public portfolio and research presentation |
 
 ---
