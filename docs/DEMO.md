@@ -47,7 +47,7 @@ go run scripts/record_demo.go --no-build --print-sha256
 
 ## Reproducibility properties
 
-`../scripts/record_demo.go` is intentionally deterministic for a matching checkout and rendering toolchain:
+`scripts/record_demo.go` is intentionally deterministic for a matching checkout and rendering toolchain:
 
 - fixed terminal dimensions, embedded bitmap font, colors, frame timing, and command sequence;
 - real stdout captured from the local `./aclguard` binary;
