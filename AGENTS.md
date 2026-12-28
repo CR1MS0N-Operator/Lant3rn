@@ -39,7 +39,7 @@ make test
 # Offline demo
 ./scripts/demo_mock.sh
 
-# Go (only when cmd/ exists — Lantern rewrite in progress)
+# Go (planned Lantern rewrite; only when cmd/ exists — see CONTRIBUTING.md for scripts/record_demo.go checks)
 go build ./cmd/lantern/
 go vet ./...
 go test ./...
@@ -48,13 +48,13 @@ go test ./...
 ## Repository layout
 
 ```
-src/            C sources (main, ldap, ldap_insights, config, export, error_handler, mock)
-include/        C headers (types, config, ldap, export, insights, mock)
-tests/          C regression tests, shell smoke tests, test runner
-scripts/        demo_mock.sh, simulate_kerberoasting.py
+src/            C sources (main, ldap, ldap_insights, config, export, error_handler, mock, term_escape)
+include/        C headers (types, config, aclguard_ldap, error_handler, export, ldap_insights, mock, term_escape)
+tests/          C regression tests, shell smoke tests
+scripts/        demo_mock.sh, simulate_kerberoasting.py, record_demo.go
 data/mock/      synthetic LDAP fixtures for --mock
 wiki/           GitHub-wiki-style docs (legacy v1.0-era, partially stale)
-docs/           current documentation (usage, GOAD lab, integrations)
+docs/           current documentation (README, usage, CLI reference, operator, demo, GOAD lab, diagrams, threat model, security scanning, integrations, ADRs)
 README_v1.0.md  archived v1.0 snapshot — historical, do not treat as current
 ```
 
