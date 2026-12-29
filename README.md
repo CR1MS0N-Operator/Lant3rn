@@ -63,7 +63,7 @@ ACLGuard highlights group-name signals for admin membership, password resets, AC
 - Live user and membership retrieval is fail-closed: incomplete results are errors, not partial audits.
 - Direct and primary group memberships only; no nested-group or cross-domain path resolution.
 - No raw ACE parsing, Entra ID support, or automatic remediation.
-- TLS-protected LDAP simple bind (LDAPS or mandatory StartTLS); GSSAPI support remains planned.
+- TLS-protected LDAP simple bind (LDAPS or mandatory StartTLS) requires a [matching certificate SAN](docs/USAGE.md#connect-to-a-directory); GSSAPI support remains planned.
 
 Use a least-privilege, read-only bind account only in an authorized lab or directory. Live LDAP traffic is protected by LDAPS or mandatory StartTLS with certificate verification; read the [security policy](SECURITY.md) before a live run. Keep real directory findings private and anonymize published evidence.
 

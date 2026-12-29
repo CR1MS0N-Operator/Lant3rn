@@ -75,7 +75,9 @@ export ACLGUARD_BIND_PW
 unset ACLGUARD_BIND_PW
 ```
 
-Omit `--mock` to query LDAP. Use a host name that matches the directory certificate; IP-address connections normally fail hostname verification unless the certificate has a matching IP SAN. When the directory uses a private enterprise CA, export that CA in PEM form and set `ACLGUARD_LDAP_TLS_CA_FILE` before running. Treat live output as sensitive directory intelligence; redact usernames, DNs, and domain names before publication.
+Omit `--mock` to query LDAP. Each network endpoint needs a trusted certificate with a matching subject alternative name (SAN). A Common Name alone is insufficient. Use a matching DNS SAN for a hostname or an IP SAN for an IP address. OpenLDAP 2.5 can check `localhost` against the machine hostname, so use the certified hostname or a loopback IP with a matching IP SAN for local tests.
+
+When the directory uses a private enterprise CA, export that CA in PEM form and set `ACLGUARD_LDAP_TLS_CA_FILE` before running. Treat live output as sensitive directory intelligence; redact usernames, DNs, and domain names before publication.
 
 Live runs page through `(objectClass=person)` under the base DN with the LDAPv3 paged results control, requesting 500 entries per page (the server may return fewer). If the server rejects the search or stops it early (size limit, time limit, administrative limit), the CLI prints an error and exits `1` instead of reporting a partial audit. When Active Directory ranges a large `memberOf` attribute, ACLGuard follows the remaining ranges; failure to complete that retrieval also exits `1`. Search references to other naming contexts are not followed; the CLI prints a warning with their count.
 

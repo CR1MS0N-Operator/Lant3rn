@@ -33,4 +33,5 @@ Thumbs.db
 # Test binaries
 tests/group_match_test
 tests/ldap_transport_test
+tests/ldap_wire_test
 tests/term_escape_test

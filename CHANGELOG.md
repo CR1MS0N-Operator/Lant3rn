@@ -16,7 +16,7 @@ All notable changes to Lantern (ACLGuard). Format follows [Keep a Changelog](htt
 
 ### Fixed
 
-- LDAP simple bind now requires transport encryption: `ldaps://` or mandatory StartTLS on `ldap://`, with certificate/hostname verification, a TLS 1.2 minimum before credentials are sent, and failover past endpoints that negotiate weaker TLS
+- LDAP simple bind now requires transport encryption: `ldaps://` or mandatory StartTLS on `ldap://`, with a trusted certificate and matching subject alternative name (SAN), a TLS 1.2 minimum before credentials are sent, and failover past endpoints that negotiate weaker TLS
 - Legacy JSON/CSV exports are now written owner-only and opened without following symlinks where supported; export open/write failures now make the legacy CLI exit non-zero without destroying an existing report
 - A directory server closing a connection mid-write now produces an LDAP error instead of terminating the audit with `SIGPIPE`
 - LDAP user search now uses the paged results control (RFC 2696) and binds as LDAPv3; size-limit, time-limit and other incomplete searches exit non-zero instead of falling back to a base-scope search that reported an empty, clean audit

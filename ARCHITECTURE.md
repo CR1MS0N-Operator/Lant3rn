@@ -66,7 +66,9 @@ flowchart LR
     Mock --> Stdout
 ```
 
-Live collection is fail-closed. `ldap.c` binds with LDAPv3 simple bind, disables referral chasing, and pages the user search. Size/time/administrative limit errors, malformed pages, and incomplete ranged `memberOf` retrieval make `fetch_real_users` fail instead of emitting a partial user set. Referrals to other naming contexts are not followed; their count is warned about after the search. Group SID resolution is deliberately deferred until paging completes so those base-object lookups do not interleave with the paged search on the same connection. Mock mode is a separate fixture-backed path: it does not connect to LDAP and does not build `ADUser` records.
+Live collection is fail-closed. Before a network bind, `ldap.c` requires TLS 1.2 or newer and a trusted server certificate with a matching subject alternative name. Each failover endpoint must pass these checks independently.
+
+The collector uses LDAPv3 simple bind, disables referral chasing, and pages the user search. Size/time/administrative limit errors, malformed pages, and incomplete ranged `memberOf` retrieval make `fetch_real_users` fail instead of emitting a partial user set. Referrals to other naming contexts are not followed; their count is warned about after the search. Group SID resolution is deliberately deferred until paging completes so those base-object lookups do not interleave with the paged search on the same connection. Mock mode is a separate fixture-backed path: it does not connect to LDAP and does not build `ADUser` records.
 
 ### 1.3 Core data structure (`ADUser`)
 
@@ -108,7 +110,7 @@ Live alert detectors use separate evidence rules. Kerberoasting alerts require `
 
 ### 1.5 Build
 
-`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV, terminal-escape, `memberOf`, group-match, and LDAP-insights regression tests plus both smoke scripts).
+`Makefile` with `gcc -Wall -Wextra -pedantic -O2`, linked against `-lldap -llber -ljson-c`. Targets: `all` (binary), `clean`, `test` (runs the CSV, terminal-escape, `memberOf`, group-match, LDAP transport, loopback wire, and LDAP-insights regression tests plus both smoke scripts).
 
 ### 1.6 Verification and decision anchors
 
