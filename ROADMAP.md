@@ -22,7 +22,7 @@ These items are not complete on `main` at the time this roadmap was written. Re-
 
 | Workstream | Why it matters | Evidence/gap | Exit condition |
 | --- | --- | --- | --- |
-| Dependency/workflow hygiene | CI dependencies should remain pinned and reviewed. | Dependabot PR [#27](https://github.com/CR1MS0N-Operator/Lant3rn/pull/27) updates the checkout action. | Merge, supersede, or close with a documented decision. |
+| Dependency/workflow hygiene | CI dependencies should remain pinned and reviewed. | Open Dependabot PR [#27](https://github.com/CR1MS0N-Operator/Lant3rn/pull/27) updates the checkout action; Renovate replaces Dependabot version updates here, so Dependabot opens no further update PRs. | Merge, supersede, or close with a documented decision. |
 
 ## Horizon 1 — near-term correctness and operator trust
 
