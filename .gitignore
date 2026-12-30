@@ -34,3 +34,6 @@ Thumbs.db
 tests/group_match_test
 tests/ldap_transport_test
 tests/term_escape_test
+
+# graphify knowledge-graph build output (per-repo, machine-local)
+graphify-out/
