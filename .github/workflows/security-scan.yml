@@ -9,7 +9,7 @@ jobs:
   security-scan:
     permissions:
       contents: read
-    uses: CR1MS0N-Operator/.github/.github/workflows/security-scan.yml@4fe9190401cc6a0436edbf6c73691b31aa2a7bfb # main
+    uses: CR1MS0N-Operator/.github/.github/workflows/security-scan.yml@c15ff103b26d73dfd4c9a7632de3c16ff6dfb636 # main
     with:
       # Pin the scanner build as well as the workflow reference so the same
       # tree produces the same findings on every runner and agent harness.
